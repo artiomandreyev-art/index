@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>PORTA ABYSSI — Eye Diagnostic</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#050811;color:#d9e8f4;
+font:15px -apple-system,BlinkMacSystemFont,sans-serif;
+padding:20px}
+h2{font-size:20px;letter-spacing:2px;color:#a8d9ef}
+video{width:100%;max-height:42vh;object-fit:cover;
+transform:scaleX(-1);border-radius:14px;background:#101722}
+.panel{background:#101a27;border:1px solid #26394b;
+border-radius:12px;padding:14px;margin:12px 0}
+.metric{display:flex;justify-content:space-between;
+padding:9px 0;border-bottom:1px solid #26394b}
+.value{color:#8ce4c5;font-variant-numeric:tabular-nums}
+button{width:100%;padding:16px;border:0;border-radius:12px;
+background:#8ce4c5;color:#061019;font-weight:700;font-size:16px}
+small{color:#8197a8}
+</style>
+</head>
+<body>
+<h2>PORTA ABYSSI</h2>
+<p>Eye Tracking Diagnostic · iPhone Safari</p>
+
+<video id="video" autoplay muted playsinline></video>
+<button id="start">ВКЛЮЧИТЬ КАМЕРУ И ТЕСТ</button>
+
+<div class="panel">
+ <div class="metric"><span>Камера</span><b class="value" id="camera">Ожидание</b></div>
+ <div class="metric"><span>Лицо</span><b class="value" id="face">—</b></div>
+ <div class="metric"><span>Левая радужка</span><b class="value" id="left">—</b></div>
+ <div class="metric"><span>Правая радужка</span><b class="value" id="right">—</b></div>
+ <div class="metric"><span>Моргание</span><b class="value" id="blink">—</b></div>
+ <div class="metric"><span>Стабильность взгляда</span><b class="value" id="stability">—</b></div>
+ <div class="metric"><span>Частота анализа</span><b class="value" id="fps">—</b></div>
+ <div class="metric"><span>TrueDepth / ИК</span><b class="value">Недоступно в Safari</b></div>
+</div>
+
+<div class="panel">
+ <b>Информация</b>
+ <p id="info">Нажми кнопку и разреши доступ к камере.</p>
+ <small>Тест использует обычное изображение фронтальной камеры.
+Он не получает инфракрасное изображение Face ID.</small>
+</div>
+
+<script type="module">
+import {
+ FaceLandmarker, FilesetResolver
+} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+const $=id=>document.getElementById(id);
+const video=$("video");
+let landmarker, stream, running=false;
+let lastDetect=0, frames=0, fpsTime=performance.now();
+let lastIris=null, stable=0, blinks=0;
+let wasBlink=false;
+
+function show(id,value){$(id).textContent=value}
+
+$("start").onclick=async()=>{
+ if(running)return;
+ $("start").disabled=true;
+ $("info").textContent="Запрашиваем камеру…";
+
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({
+   audio:false,
+   video:{facingMode:"user",width:{ideal:640},height:{ideal:480}}
+  });
+  video.srcObject=stream;
+  await video.play();
+  show("camera","Включена");
+
+  $("info").textContent="Загружаем модель распознавания…";
+  const vision=await FilesetResolver.forVisionTasks(
+   "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+  );
+
+  landmarker=await FaceLandmarker.createFromOptions(vision,{
+   baseOptions:{
+    modelAssetPath:
+    "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
+   },
+   runningMode:"VIDEO",
+   numFaces:1,
+   outputFaceBlendshapes:true
+  });
+
+  running=true;
+  $("start").textContent="ТЕСТ АКТИВЕН";
+  $("info").textContent="Смотри в камеру. Попробуй моргнуть и медленно переместить взгляд.";
+  requestAnimationFrame(loop);
+ }catch(e){
+  $("info").textContent="Ошибка: "+e.message;
+  $("start").disabled=false;
+  show("camera","Ошибка");
+ }
+};
+
+function loop(now){
+ if(!running)return;
+ requestAnimationFrame(loop);
+ if(now-lastDetect<100)return;
+ if(video.readyState<2)return;
+ lastDetect=now;
+
+ try{
+  const result=landmarker.detectForVideo(video,now);
+  frames++;
+
+  if(now-fpsTime>=1000){
+   show("fps",frames+" / сек");
+   frames=0;fpsTime=now;
+  }
+
+  if(!result.faceLandmarks.length){
+   show("face","Не обнаружено");
+   show("left","—");show("right","—");
+   return;
+  }
+
+  show("face","Обнаружено");
+  const p=result.faceLandmarks[0];
+
+  // MediaPipe iris landmark centers
+  const iris=(a,b)=>{
+   const ids=[a,a+1,a+2,a+3,b];
+   let x=0,y=0;
+   ids.forEach(i=>{x+=p[i].x;y+=p[i].y});
+   return {x:x/ids.length,y:y/ids.length};
+  };
+
+  const l=iris(468,469);
+  const r=iris(473,474);
+  show("left",l.x.toFixed(3)+", "+l.y.toFixed(3));
+  show("right",r.x.toFixed(3)+", "+r.y.toFixed(3));
+
+  const current={x:(l.x+r.x)/2,y:(l.y+r.y)/2};
+  if(lastIris){
+   const d=Math.hypot(current.x-lastIris.x,
+                      current.y-lastIris.y);
+   stable=stable*.85+(1-d*20)*.15;
+   stable=Math.max(0,Math.min(1,stable));
+   show("stability",Math.round(stable*100)+"%");
+  }
+  lastIris=current;
+
+  const cats=result.faceBlendshapes?.[0]?.categories||[];
+  const get=n=>cats.find(c=>c.categoryName===n)?.score||0;
+  const blink=(get("eyeBlinkLeft")+get("eyeBlinkRight"))/2;
+  if(blink>.55&&!wasBlink)blinks++;
+  wasBlink=blink>.55;
+  show("blink",blinks+" · "+Math.round(blink*100)+"%");
+
+ }catch(e){
+  $("info").textContent="Ошибка анализа: "+e.message;
+ }
+}
+</script>
+</body>
+</html>
