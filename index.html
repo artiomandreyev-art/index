@@ -2,164 +2,851 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>PORTA ABYSSI — Eye Diagnostic</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>ALCHEMICAL GNOSIS — 33 MIN</title>
 <style>
-*{box-sizing:border-box}
-body{margin:0;background:#050811;color:#d9e8f4;
-font:15px -apple-system,BlinkMacSystemFont,sans-serif;
-padding:20px}
-h2{font-size:20px;letter-spacing:2px;color:#a8d9ef}
-video{width:100%;max-height:42vh;object-fit:cover;
-transform:scaleX(-1);border-radius:14px;background:#101722}
-.panel{background:#101a27;border:1px solid #26394b;
-border-radius:12px;padding:14px;margin:12px 0}
-.metric{display:flex;justify-content:space-between;
-padding:9px 0;border-bottom:1px solid #26394b}
-.value{color:#8ce4c5;font-variant-numeric:tabular-nums}
-button{width:100%;padding:16px;border:0;border-radius:12px;
-background:#8ce4c5;color:#061019;font-weight:700;font-size:16px}
-small{color:#8197a8}
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    background-color: #000000;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  canvas {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  #gl { z-index: 1; }
+  #hud { z-index: 2; pointer-events: none; }
+  #startScreen { position:fixed; inset:0; z-index:5; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:18px; background:radial-gradient(ellipse at 50% 48%,rgba(37,13,57,.48),rgba(0,0,0,.96) 68%); color:#e7d5ff; font-family:Georgia,serif; text-align:center; transition:opacity 1.8s ease; }
+  #startScreen h1 { font-size:clamp(20px,5vw, thirtypx); font-size:clamp(20px,5vw,30px); letter-spacing:.22em; font-weight:400; text-shadow:0 0 24px rgba(170,105,255,.55); }
+  #startScreen p { font-size:11px; letter-spacing:.24em; color:rgba(220,194,255,.62); }
+  #startButton { margin-top:22px; padding:15px 34px; border:1px solid rgba(205,166,255,.55); border-radius:2px; color:#eadbff; background:rgba(32,12,52,.35); font:12px Georgia,serif; letter-spacing:.28em; }
+  #startButton:active { background:rgba(120,65,160,.28); }
+  #phaseMark { position:fixed; z-index:3; left:0; right:0; bottom:22px; text-align:center; color:rgba(220,190,255,.32); font:10px Georgia,serif; letter-spacing:.34em; pointer-events:none; opacity:0; transition:opacity 2s; }
+  @media (prefers-reduced-motion: reduce) { #startScreen { transition:none; } }
 </style>
 </head>
 <body>
-<h2>PORTA ABYSSI</h2>
-<p>Eye Tracking Diagnostic · iPhone Safari</p>
 
-<video id="video" autoplay muted playsinline></video>
-<button id="start">ВКЛЮЧИТЬ КАМЕРУ И ТЕСТ</button>
+<canvas id="gl"></canvas>
+<canvas id="hud"></canvas>
+<div id="startScreen"><h1>ALCHEMICAL GNOSIS</h1><p>THE INNER DESCENT · 33 MINUTES</p><button id="startButton" type="button">BEGIN THE DESCENT</button></div>
+<div id="phaseMark">NIGREDO</div>
 
-<div class="panel">
- <div class="metric"><span>Камера</span><b class="value" id="camera">Ожидание</b></div>
- <div class="metric"><span>Лицо</span><b class="value" id="face">—</b></div>
- <div class="metric"><span>Левая радужка</span><b class="value" id="left">—</b></div>
- <div class="metric"><span>Правая радужка</span><b class="value" id="right">—</b></div>
- <div class="metric"><span>Моргание</span><b class="value" id="blink">—</b></div>
- <div class="metric"><span>Стабильность взгляда</span><b class="value" id="stability">—</b></div>
- <div class="metric"><span>Частота анализа</span><b class="value" id="fps">—</b></div>
- <div class="metric"><span>TrueDepth / ИК</span><b class="value">Недоступно в Safari</b></div>
-</div>
-
-<div class="panel">
- <b>Информация</b>
- <p id="info">Нажми кнопку и разреши доступ к камере.</p>
- <small>Тест использует обычное изображение фронтальной камеры.
-Он не получает инфракрасное изображение Face ID.</small>
-</div>
-
-<script type="module">
-import {
- FaceLandmarker, FilesetResolver
-} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
-
-const $=id=>document.getElementById(id);
-const video=$("video");
-let landmarker, stream, running=false;
-let lastDetect=0, frames=0, fpsTime=performance.now();
-let lastIris=null, stable=0, blinks=0;
-let wasBlink=false;
-
-function show(id,value){$(id).textContent=value}
-
-$("start").onclick=async()=>{
- if(running)return;
- $("start").disabled=true;
- $("info").textContent="Запрашиваем камеру…";
-
- try{
-  stream=await navigator.mediaDevices.getUserMedia({
-   audio:false,
-   video:{facingMode:"user",width:{ideal:640},height:{ideal:480}}
-  });
-  video.srcObject=stream;
-  await video.play();
-  show("camera","Включена");
-
-  $("info").textContent="Загружаем модель распознавания…";
-  const vision=await FilesetResolver.forVisionTasks(
-   "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
-  );
-
-  landmarker=await FaceLandmarker.createFromOptions(vision,{
-   baseOptions:{
-    modelAssetPath:
-    "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
-   },
-   runningMode:"VIDEO",
-   numFaces:1,
-   outputFaceBlendshapes:true
-  });
-
-  running=true;
-  $("start").textContent="ТЕСТ АКТИВЕН";
-  $("info").textContent="Смотри в камеру. Попробуй моргнуть и медленно переместить взгляд.";
-  requestAnimationFrame(loop);
- }catch(e){
-  $("info").textContent="Ошибка: "+e.message;
-  $("start").disabled=false;
-  show("camera","Ошибка");
- }
-};
-
-function loop(now){
- if(!running)return;
- requestAnimationFrame(loop);
- if(now-lastDetect<100)return;
- if(video.readyState<2)return;
- lastDetect=now;
-
- try{
-  const result=landmarker.detectForVideo(video,now);
-  frames++;
-
-  if(now-fpsTime>=1000){
-   show("fps",frames+" / сек");
-   frames=0;fpsTime=now;
-  }
-
-  if(!result.faceLandmarks.length){
-   show("face","Не обнаружено");
-   show("left","—");show("right","—");
-   return;
-  }
-
-  show("face","Обнаружено");
-  const p=result.faceLandmarks[0];
-
-  // MediaPipe iris landmark centers
-  const iris=(a,b)=>{
-   const ids=[a,a+1,a+2,a+3,b];
-   let x=0,y=0;
-   ids.forEach(i=>{x+=p[i].x;y+=p[i].y});
-   return {x:x/ids.length,y:y/ids.length};
-  };
-
-  const l=iris(468,469);
-  const r=iris(473,474);
-  show("left",l.x.toFixed(3)+", "+l.y.toFixed(3));
-  show("right",r.x.toFixed(3)+", "+r.y.toFixed(3));
-
-  const current={x:(l.x+r.x)/2,y:(l.y+r.y)/2};
-  if(lastIris){
-   const d=Math.hypot(current.x-lastIris.x,
-                      current.y-lastIris.y);
-   stable=stable*.85+(1-d*20)*.15;
-   stable=Math.max(0,Math.min(1,stable));
-   show("stability",Math.round(stable*100)+"%");
-  }
-  lastIris=current;
-
-  const cats=result.faceBlendshapes?.[0]?.categories||[];
-  const get=n=>cats.find(c=>c.categoryName===n)?.score||0;
-  const blink=(get("eyeBlinkLeft")+get("eyeBlinkRight"))/2;
-  if(blink>.55&&!wasBlink)blinks++;
-  wasBlink=blink>.55;
-  show("blink",blinks+" · "+Math.round(blink*100)+"%");
-
- }catch(e){
-  $("info").textContent="Ошибка анализа: "+e.message;
- }
+<script id="vs" type="x-shader/x-vertex">
+attribute vec2 a_pos;
+void main() {
+  gl_Position = vec4(a_pos, 0.0, 1.0);
 }
+</script>
+
+<script id="fs" type="x-shader/x-fragment">
+precision highp float;
+
+uniform vec2 u_res;
+uniform float u_time;
+uniform float u_prog;
+uniform float u_gnosis;
+uniform float u_manifest;
+uniform float u_beat;
+uniform vec2 u_tilt;
+
+mat2 rot(float a) {
+  float s = sin(a), c = cos(a);
+  return mat2(c, -s, s, c);
+}
+
+float hash(vec3 p) {
+  p = fract(p * 0.3183099 + 0.1);
+  p *= 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+float noise(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(hash(i + vec3(0,0,0)), hash(i + vec3(1,0,0)), f.x),
+        mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+    mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
+        mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z
+  );
+}
+
+float mapSpace(vec3 p, float depthPhase, float presencePhase, float manifestPhase) {
+  vec3 q = p;
+  q.xy *= rot(p.z * 0.035 + u_time * 0.018);
+  q.x += sin(p.z * 0.19 - u_time * 0.075) * 0.42;
+  q.y += cos(p.z * 0.16 + u_time * 0.065) * 0.36;
+  float n = noise(q * 0.48 + vec3(u_time * 0.025, -u_time * 0.018, u_time * 0.045));
+  float warp = (n - 0.48) * (0.72 + depthPhase * 0.35);
+  vec3 a = q - vec3(-2.7 + sin(u_time*.09)*.35, 1.25, 7.0);
+  vec3 b = q - vec3(2.9 + cos(u_time*.07)*.3, -1.5, 10.5);
+  vec3 c = q - vec3(.2, 3.2 + sin(u_time*.05)*.4, 14.0);
+  float massA = length(a * vec3(.62,.86,.34)) - (1.55 + warp);
+  float massB = length(b * vec3(.72,.58,.30)) - (1.85 + warp*.8);
+  float massC = length(c * vec3(.9,.48,.26)) - (1.45 + warp*.7);
+  float organic = min(massA, min(massB, massC));
+  float membrane = abs(length(q * vec3(.22,.19,.075)) - (1.55 + warp*.12)) - (.10 + n*.08);
+  organic = min(organic, membrane);
+  if (presencePhase > 0.01) {
+    vec3 sh = p - vec3(sin(u_time * 0.07) * 1.1, -0.5, 9.6 - presencePhase * 2.1);
+    sh.xy *= rot(sin(u_time*.11)*.18);
+    float presence = length(sh * vec3(.48,.33,.62)) - (1.65 + presencePhase * .8);
+    presence += noise(sh * .72 + u_time*.04) * .55;
+    organic = min(organic, presence);
+  }
+  if (manifestPhase > 0.01) {
+    vec3 crystal = q - vec3(0.0,0.0,12.0);
+    crystal.xy *= rot(.45 + u_time*.012);
+    float facets = max(abs(crystal.x)*.72, max(abs(crystal.y)*.72, abs(crystal.z)*.28)) - (1.35 + manifestPhase*.25);
+    organic = min(organic, facets);
+  }
+  return organic;
+}
+
+void main() {
+  vec2 uv = (gl_FragCoord.xy - 0.5 * u_res.xy) / u_res.y;
+
+  float fadeIn = smoothstep(0.0, 0.05, u_prog);
+  float fadeOut = 1.0 - smoothstep(0.91, 0.998, u_prog);
+  float vis = (0.45 + 0.55 * fadeIn) * fadeOut;
+
+  float depthPhase = smoothstep(0.04, 0.65, u_prog);
+  float presencePhase = smoothstep(0.15, 0.62, u_prog) * (1.0 - u_manifest * 0.4);
+
+  float fov = 1.15 - depthPhase * 0.25 - u_gnosis * 0.12 - u_beat * 0.02;
+  vec3 ro = vec3(u_tilt.x * 0.42, u_tilt.y * 0.42, -2.2 + u_time * 0.20);
+  vec3 rd = normalize(vec3(uv - u_tilt * 0.14, fov));
+  rd.xy *= rot(sin(u_time * 0.04) * 0.05);
+
+  float t = 0.0;
+  float fog = 0.0;
+  vec3 col = vec3(0.0);
+
+  for (int i = 0; i < 44; i++) {
+    vec3 p = ro + rd * t;
+    float d = mapSpace(p, depthPhase, presencePhase, u_manifest);
+
+    float fn = noise(p * 0.36 + vec3(u_time * 0.04, -u_time * 0.03, u_time * 0.08));
+    float dens = smoothstep(0.32, 0.85, fn) * 0.035 * (0.45 + depthPhase * 0.55);
+    fog += dens * exp(-t * 0.09);
+
+    if (d < 0.015) {
+      float edge = clamp(1.0 - t * 0.065, 0.0, 1.0);
+      vec3 matTint = mix(vec3(0.08, 0.015, 0.17), vec3(0.16, 0.09, 0.18), u_manifest);
+      col += matTint * edge * (0.5 + depthPhase * 0.75);
+      break;
+    }
+
+    t += max(d * 0.82, 0.09);
+    if (t > 19.0) break;
+  }
+
+  vec3 etherCol = mix(vec3(0.20, 0.035, 0.42), vec3(0.36, 0.19, 0.32), u_manifest);
+  vec3 auraCol = mix(vec3(0.58, 0.24, 0.98), vec3(0.96, 0.70, 0.38), u_manifest);
+
+  col += etherCol * fog * 1.95;
+
+  float rDist = length(uv);
+  float thetaPulse = 0.5 + 0.5 * sin(u_time * 4.5 * 6.2831853);
+  float ganzfeld = smoothstep(0.18, 0.72, rDist) * (1.0 - smoothstep(0.72, 1.15, rDist));
+  col += auraCol * ganzfeld * thetaPulse * (0.035 + depthPhase * 0.045);
+
+  float coreGlow = exp(-rDist * (3.6 - depthPhase * 1.1 - u_gnosis * 0.6)) *
+                   (0.28 + depthPhase * 0.40 + u_gnosis * 0.35 + u_beat * 0.08);
+  col += auraCol * coreGlow;
+
+  float vig = smoothstep(1.25, 0.18, rDist);
+  col *= vig * vis;
+
+  col = col / (1.0 + col * 0.55);
+  gl_FragColor = vec4(col, 1.0);
+}
+</script>
+
+<script>
+(function() {
+  var audioStarted = false;
+  var aCtx = null;
+  var masterGain = null;
+
+  function initAudioEngine() {
+    if (audioStarted) {
+      if (aCtx && aCtx.state === 'suspended') aCtx.resume();
+      return;
+    }
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      aCtx = new Ctx();
+
+      var emptyBuf = aCtx.createBuffer(1, 1, 22050);
+      var emptySrc = aCtx.createBufferSource();
+      emptySrc.buffer = emptyBuf;
+      emptySrc.connect(aCtx.destination);
+      if (emptySrc.start) emptySrc.start(0);
+
+      var master = aCtx.createGain();
+      masterGain = master;
+      master.gain.setValueAtTime(0.001, aCtx.currentTime);
+      master.gain.linearRampToValueAtTime(0.58, aCtx.currentTime + 2.5);
+      master.connect(aCtx.destination);
+
+      var harmonics = [
+        { f: 68.05, g: 0.32, type: 'sine' },
+        { f: 136.10, g: 0.18, type: 'triangle' },
+        { f: 204.15, g: 0.08, type: 'sine' }
+      ];
+      for (var i = 0; i < harmonics.length; i++) {
+        var osc = aCtx.createOscillator();
+        var flt = aCtx.createBiquadFilter();
+        var gn = aCtx.createGain();
+        osc.type = harmonics[i].type;
+        osc.frequency.value = harmonics[i].f;
+        flt.type = 'lowpass';
+        flt.frequency.value = 240;
+        gn.gain.value = harmonics[i].g;
+        osc.connect(flt);
+        flt.connect(gn);
+        gn.connect(master);
+        osc.start();
+      }
+
+      if (aCtx.createChannelMerger) {
+        var merger = aCtx.createChannelMerger(2);
+        var oL = aCtx.createOscillator();
+        var oR = aCtx.createOscillator();
+        var gL = aCtx.createGain();
+        var gR = aCtx.createGain();
+        oL.type = 'sine';
+        oR.type = 'sine';
+        oL.frequency.value = 136.10;
+        oR.frequency.value = 140.60;
+        gL.gain.value = 0.24;
+        gR.gain.value = 0.24;
+        oL.connect(gL);
+        oR.connect(gR);
+        gL.connect(merger, 0, 0);
+        gR.connect(merger, 0, 1);
+        merger.connect(master);
+        oL.start();
+        oR.start();
+      }
+
+      setInterval(function() {
+        if (completed || !aCtx || aCtx.state !== 'running') return;
+        var now = aCtx.currentTime;
+
+        var pOsc = aCtx.createOscillator();
+        var pGain = aCtx.createGain();
+        pOsc.type = 'sine';
+        pOsc.frequency.setValueAtTime(84, now);
+        pOsc.frequency.exponentialRampToValueAtTime(42, now + 0.28);
+        pGain.gain.setValueAtTime(0.001, now);
+        pGain.gain.linearRampToValueAtTime(0.40, now + 0.03);
+        pGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+        pOsc.connect(pGain);
+        pGain.connect(master);
+        pOsc.start(now);
+        pOsc.stop(now + 0.36);
+
+        var pOsc2 = aCtx.createOscillator();
+        var pGain2 = aCtx.createGain();
+        pOsc2.type = 'sine';
+        pOsc2.frequency.setValueAtTime(68, now + 0.38);
+        pOsc2.frequency.exponentialRampToValueAtTime(36, now + 0.62);
+        pGain2.gain.setValueAtTime(0.001, now + 0.38);
+        pGain2.gain.linearRampToValueAtTime(0.26, now + 0.41);
+        pGain2.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+        pOsc2.connect(pGain2);
+        pGain2.connect(master);
+        pOsc2.start(now + 0.38);
+        pOsc2.stop(now + 0.67);
+      }, 1714);
+
+      audioStarted = true;
+      if (aCtx.state === 'suspended') aCtx.resume();
+    } catch (e) {}
+  }
+
+  window.addEventListener('touchstart', function(){ if (started) initAudioEngine(); }, { passive: true });
+  window.addEventListener('pointerdown', function(){ if (started) initAudioEngine(); }, { passive: true });
+  window.addEventListener('mousedown', function(){ if (started) initAudioEngine(); }, { passive: true });
+  window.addEventListener('click', function(){ if (started) initAudioEngine(); }, { passive: true });
+
+  var glCanvas = document.getElementById('gl');
+  var gl = glCanvas.getContext('webgl', { antialias: false, powerPreference: 'high-performance' });
+  var hudCanvas = document.getElementById('hud');
+  var ctx = hudCanvas.getContext('2d');
+
+  var w = 360, h = 640, cx = 180, cy = 320, minDim = 360, dpr = 1;
+  var uRes, uTime, uProg, uGnosis, uManifest, uBeat, uTilt;
+
+  if (gl) {
+    function compile(type, src) {
+      var s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      return s;
+    }
+    var prog = gl.createProgram();
+    gl.attachShader(prog, compile(gl.VERTEX_SHADER, document.getElementById('vs').text));
+    gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, document.getElementById('fs').text));
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+
+    var buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1]), gl.STATIC_DRAW);
+
+    var aPos = gl.getAttribLocation(prog, 'a_pos');
+    gl.enableVertexAttribArray(aPos);
+    gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+    uRes = gl.getUniformLocation(prog, 'u_res');
+    uTime = gl.getUniformLocation(prog, 'u_time');
+    uProg = gl.getUniformLocation(prog, 'u_prog');
+    uGnosis = gl.getUniformLocation(prog, 'u_gnosis');
+    uManifest = gl.getUniformLocation(prog, 'u_manifest');
+    uBeat = gl.getUniformLocation(prog, 'u_beat');
+    uTilt = gl.getUniformLocation(prog, 'u_tilt');
+  }
+
+  function resize() {
+    w = window.innerWidth || document.documentElement.clientWidth || 360;
+    h = window.innerHeight || document.documentElement.clientHeight || 640;
+    dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    cx = w * 0.5;
+    cy = h * 0.5;
+    minDim = Math.min(w, h);
+
+    hudCanvas.width = Math.floor(w * dpr);
+    hudCanvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (gl) {
+      var glScale = 0.8;
+      glCanvas.width = Math.floor(w * glScale);
+      glCanvas.height = Math.floor(h * glScale);
+      gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+    }
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  var tiltX = 0, tiltY = 0, targetX = 0, targetY = 0;
+
+  window.addEventListener('deviceorientation', function(e) {
+    if (e.gamma !== null && e.beta !== null) {
+      targetX = Math.max(-1, Math.min(1, e.gamma / 28));
+      targetY = Math.max(-1, Math.min(1, (e.beta - 45) / 28));
+    }
+  }, true);
+
+  window.addEventListener('pointermove', function(e) {
+    targetX = ((e.clientX / (w || 1)) - 0.5) * 2;
+    targetY = ((e.clientY / (h || 1)) - 0.5) * 2;
+  }, { passive: true });
+
+  function hash2(x, y) {
+    var n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+    return n - Math.floor(n);
+  }
+  function vNoise(x, y) {
+    var ix = Math.floor(x), iy = Math.floor(y);
+    var fx = x - ix, fy = y - iy;
+    fx = fx * fx * (3 - 2 * fx);
+    fy = fy * fy * (3 - 2 * fy);
+    var a = hash2(ix, iy), b = hash2(ix + 1, iy);
+    var c = hash2(ix, iy + 1), d = hash2(ix + 1, iy + 1);
+    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+  }
+  function fbm(x, y) {
+    var v = 0, amp = 0.5;
+    for (var o = 0; o < 4; o++) {
+      v += amp * vNoise(x, y);
+      x *= 2.02; y *= 2.02; amp *= 0.5;
+    }
+    return v;
+  }
+
+  var texW = 480, texH = 288;
+  var eyeTex = document.createElement('canvas');
+  eyeTex.width = texW;
+  eyeTex.height = texH;
+  var eCtx = eyeTex.getContext('2d');
+  var eImg = eCtx.createImageData(texW, texH);
+
+  for (var ey = 0; ey < texH; ey++) {
+    for (var ex = 0; ex < texW; ex++) {
+      var rx = (ex - texW * 0.5) / (texW * 0.5);
+      var ry = (ey - texH * 0.5) / (texH * 0.5);
+      var r = Math.sqrt(rx * rx + ry * ry);
+      var ang = Math.atan2(ry, rx);
+
+      var wx = fbm(ex * 0.03, ey * 0.03) * 5.0;
+      var wy = fbm(ey * 0.03 + 7.2, ex * 0.03 + 3.8) * 5.0;
+      var cell = Math.abs(Math.sin(ex * 0.095 + wx) * Math.cos(ey * 0.095 + wy));
+      var rim = Math.max(0, 1.0 - r * 1.05);
+
+      var idx = (ey * texW + ex) * 4;
+      if (r < 0.58) {
+        var fiber = fbm(ang * 22.0, r * 28.0);
+        var ring = Math.sin(r * 36.0 + fiber * 4.5) * 0.5 + 0.5;
+        var val = (0.30 + fiber * 0.56) * (0.65 + ring * 0.35);
+        var limbus = Math.max(0, 1.0 - Math.pow(r / 0.58, 3.2));
+
+        eImg.data[idx] = Math.floor((68 + val * 155) * limbus);
+        eImg.data[idx + 1] = Math.floor((14 + val * 62) * limbus);
+        eImg.data[idx + 2] = Math.floor((142 + val * 113) * limbus);
+        eImg.data[idx + 3] = Math.floor(limbus * 255);
+      } else {
+        var sVal = Math.pow(cell, 0.72) * rim;
+        eImg.data[idx] = Math.floor(sVal * 42);
+        eImg.data[idx + 1] = Math.floor(sVal * 12);
+        eImg.data[idx + 2] = Math.floor(sVal * 78);
+        eImg.data[idx + 3] = Math.floor(rim * rim * 215);
+      }
+    }
+  }
+  eCtx.putImageData(eImg, 0, 0);
+
+  function smooth(e0, e1, x) {
+    var t = (x - e0) / (e1 - e0);
+    if (t < 0) t = 0;
+    if (t > 1) t = 1;
+    return t * t * (3 - 2 * t);
+  }
+
+  function drawFallbackAbyss(time, depthPhase, manifestPhase, beat, px, py) {
+    ctx.fillStyle = '#020006';
+    ctx.fillRect(0, 0, w, h);
+
+    var g1 = ctx.createRadialGradient(
+      cx + px * 35, cy + py * 35, minDim * 0.04,
+      cx, cy, minDim * (0.85 + beat * 0.04)
+    );
+    if (manifestPhase > 0.1) {
+      g1.addColorStop(0, 'rgba(135, 85, 55, ' + (0.28 + manifestPhase * 0.2) + ')');
+      g1.addColorStop(0.5, 'rgba(55, 18, 95, 0.22)');
+    } else {
+      g1.addColorStop(0, 'rgba(105, 32, 195, ' + (0.24 + depthPhase * 0.25) + ')');
+      g1.addColorStop(0.55, 'rgba(32, 6, 72, 0.20)');
+    }
+    g1.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = g1;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.save();
+    ctx.translate(cx + px * 10, cy + py * 10);
+    for (var s = -1; s <= 1; s += 2) {
+      var sx = s * minDim * 0.34;
+      var sy = Math.sin(time * 0.2) * minDim * 0.03;
+      var sg = ctx.createRadialGradient(sx, sy, 5, sx, sy, minDim * 0.38);
+      sg.addColorStop(0, 'rgba(0, 0, 0, 0.78)');
+      sg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.arc(sx, sy, minDim * 0.38, 0, 6.2831853);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawBlombosGlyph(gx, gy, size, angle, alpha, strokeCol) {
+    ctx.save();
+    ctx.translate(gx, gy);
+    ctx.rotate(angle);
+    ctx.strokeStyle = strokeCol + alpha + ')';
+    ctx.lineWidth = 1.05;
+
+    ctx.beginPath();
+    ctx.moveTo(0, -size);
+    ctx.lineTo(size * 0.65, 0);
+    ctx.lineTo(0, size);
+    ctx.lineTo(-size * 0.65, 0);
+    ctx.closePath();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(-size * 0.32, -size * 0.5);
+    ctx.lineTo(size * 0.32, size * 0.5);
+    ctx.moveTo(size * 0.32, -size * 0.5);
+    ctx.lineTo(-size * 0.32, size * 0.5);
+    ctx.moveTo(0, -size * 0.72);
+    ctx.lineTo(0, size * 0.72);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawAlchemicalTransmutation(time, depthPhase, gnosisPhase, manifestPhase, beat, px, py) {
+    var baseR = minDim * (0.39 - depthPhase * 0.025 + manifestPhase * 0.025);
+    var alphaBase = 0.28 + depthPhase * 0.28 + gnosisPhase * 0.22 + beat * 0.04;
+
+    var rCol = Math.floor(182 + manifestPhase * 68);
+    var gCol = Math.floor(105 + manifestPhase * 98);
+    var bCol = Math.floor(255 - manifestPhase * 130);
+    var strokeMain = 'rgba(' + rCol + ',' + gCol + ',' + bCol + ',';
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.globalCompositeOperation = 'lighter';
+
+    var stGeo = smooth(0.02, 0.35, depthPhase);
+    if (stGeo > 0.01) {
+      ctx.save();
+      ctx.rotate(time * 0.012 * (1.0 - manifestPhase * 0.7));
+      ctx.strokeStyle = strokeMain + (alphaBase * stGeo * 0.78) + ')';
+      ctx.lineWidth = 1.1 + manifestPhase * 0.45;
+
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR, 0, 6.2831853);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, baseR * 1.035, 0, 6.2831853);
+      ctx.strokeStyle = strokeMain + (alphaBase * stGeo * 0.42) + ')';
+      ctx.stroke();
+
+      var sqR = baseR * 0.7071;
+      ctx.strokeStyle = strokeMain + (alphaBase * stGeo * 0.82) + ')';
+      ctx.lineWidth = 1.15 + manifestPhase * 0.95;
+      ctx.strokeRect(-sqR, -sqR, sqR * 2, sqR * 2);
+
+      var gDist = sqR * 0.82;
+      var gSize = minDim * 0.036;
+      for (var c = 0; c < 4; c++) {
+        var cAng = c * 1.570796 + 0.785398;
+        drawBlombosGlyph(
+          Math.cos(cAng) * gDist,
+          Math.sin(cAng) * gDist,
+          gSize,
+          cAng + 1.570796,
+          alphaBase * stGeo * 0.9,
+          strokeMain
+        );
+      }
+
+      var triR = sqR * 0.98;
+      ctx.beginPath();
+      for (var t = 0; t <= 3; t++) {
+        var ang = (t * 6.2831853) / 3 + 1.570796;
+        var tx = Math.cos(ang) * triR;
+        var ty = Math.sin(ang) * triR;
+        if (t === 0) ctx.moveTo(tx, ty);
+        else ctx.lineTo(tx, ty);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    var uroR = baseR * 0.83;
+    var segs = 260;
+    for (var strand = 0; strand < 2; strand++) {
+      ctx.beginPath();
+      for (var i = 0; i <= segs; i++) {
+        var f = i / segs;
+        var a = f * 6.2831853 + time * (strand === 0 ? 0.052 : -0.047) + strand * Math.PI;
+        var weave = Math.sin(a * 3.0 + time * 0.42) * minDim * 0.035;
+        var pulse = Math.sin(a * 2.0 - time * 0.7 + strand * Math.PI) * minDim * 0.012;
+        var r = uroR + weave * (1.0 - manifestPhase*.35) + pulse;
+        var x = Math.cos(a) * r;
+        var y = Math.sin(a) * r * (0.78 + 0.05 * Math.sin(a*2.0));
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = strand === 0 ? strokeMain + (alphaBase * 0.88) + ')' : 'rgba(230,190,255,' + (alphaBase * 0.48) + ')';
+      ctx.lineWidth = (strand === 0 ? 2.2 : 1.15) + beat * 0.45;
+      ctx.shadowBlur = 12 + beat*8;
+      ctx.shadowColor = strand === 0 ? 'rgba(153,75,255,.55)' : 'rgba(235,190,255,.38)';
+      ctx.stroke();
+    }
+    ctx.shadowBlur = 0;
+
+    var stSigil = smooth(0.12, 0.50, depthPhase);
+    if (stSigil > 0.01) {
+      ctx.save();
+      ctx.rotate(-time * 0.016 * (1.0 - gnosisPhase * 0.8));
+      var sScale = 0.58 - gnosisPhase * 0.22 + manifestPhase * 0.26;
+      var sR = baseR * sScale;
+      var sAlpha = alphaBase * stSigil * (0.88 + gnosisPhase * 0.35);
+
+      ctx.strokeStyle = strokeMain + sAlpha + ')';
+      ctx.lineWidth = 1.25 + gnosisPhase * 0.75;
+
+      var nodes = [
+        [0, -1.0], [0.866, -0.5], [0.866, 0.5],
+        [0, 1.0], [-0.866, 0.5], [-0.866, -0.5]
+      ];
+      var links = [[0, 2], [2, 4], [4, 0], [1, 3], [3, 5], [5, 1]];
+      ctx.beginPath();
+      for (var l = 0; l < links.length; l++) {
+        var p1 = nodes[links[l][0]];
+        var p2 = nodes[links[l][1]];
+        ctx.moveTo(p1[0] * sR, p1[1] * sR);
+        ctx.lineTo(p2[0] * sR, p2[1] * sR);
+      }
+      ctx.stroke();
+
+      for (var n = 0; n < nodes.length; n++) {
+        ctx.beginPath();
+        ctx.arc(nodes[n][0] * sR, nodes[n][1] * sR, 2.0 + beat * 1.2 + gnosisPhase * 1.4, 0, 6.2831853);
+        ctx.fillStyle = 'rgba(255, 238, 215, ' + sAlpha + ')';
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    if (manifestPhase > 0.01) {
+      var cAlpha = manifestPhase * (0.48 + beat * 0.12);
+      var cR = baseR * (0.34 + manifestPhase * 0.50);
+
+      ctx.strokeStyle = 'rgba(248, 205, 138, ' + cAlpha + ')';
+      ctx.lineWidth = 1.15;
+      for (var k = 0; k < 6; k++) {
+        var kAng = (k * 6.2831853) / 6;
+        var kx = Math.cos(kAng) * (cR * 0.5);
+        var ky = Math.sin(kAng) * (cR * 0.5);
+        ctx.beginPath();
+        ctx.arc(kx, ky, cR * 0.5, 0, 6.2831853);
+        ctx.stroke();
+      }
+
+      for (var m = 0; m < 12; m++) {
+        var mAng = (m * 6.2831853) / 12;
+        var rStart = minDim * 0.145;
+        var rEnd = rStart + (baseR * 0.72) * manifestPhase;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(mAng) * rStart, Math.sin(mAng) * rStart);
+        ctx.lineTo(Math.cos(mAng) * rEnd, Math.sin(mAng) * rEnd);
+        ctx.strokeStyle = 'rgba(255, 220, 158, ' + (cAlpha * 0.72) + ')';
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(Math.cos(mAng) * rEnd, Math.sin(mAng) * rEnd, 1.9 * manifestPhase, 0, 6.2831853);
+        ctx.fillStyle = 'rgba(255, 244, 212, ' + cAlpha + ')';
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  function drawAbyssalFilaments(time, phase, manifest, beat, px, py) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    var count = 18;
+    for (var j = 0; j < count; j++) {
+      var side = j % 2 === 0 ? -1 : 1;
+      var seed = j * 2.399963;
+      var reach = minDim * (0.34 + 0.22 * ((j % 5) / 4));
+      var drift = Math.sin(time*.13 + seed) * minDim*.035;
+      ctx.beginPath();
+      for (var k = 0; k <= 42; k++) {
+        var f = k/42;
+        var x = cx + side * (minDim*.16 + f*reach) + Math.sin(f*8 + time*.18 + seed)*minDim*.045 + px*minDim*.025;
+        var y = cy + Math.cos(f*5.2 + seed + time*.11)*minDim*.13 + (f-.5)*minDim*.28 + drift + py*minDim*.02;
+        if (k===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      }
+      var a = (0.025 + phase*.035 + manifest*.025) * (0.65 + (j%4)*.12);
+      ctx.strokeStyle = manifest > .15 ? 'rgba(205,157,104,'+a+')' : 'rgba(142,73,211,'+a+')';
+      ctx.lineWidth = .55 + (j%3)*.35;
+      ctx.shadowBlur = 16;
+      ctx.shadowColor = manifest > .15 ? 'rgba(205,157,104,.2)' : 'rgba(137,65,220,.25)';
+      ctx.stroke();
+    }
+    ctx.shadowBlur = 0;
+    for (var d=0; d<46; d++) {
+      var ang = d*2.399963 + time*.018;
+      var rr = minDim*(.25 + .22*((d*17)%47)/47);
+      var x = cx + Math.cos(ang)*rr + Math.sin(time*.12+d)*5;
+      var y = cy + Math.sin(ang)*rr*.78 + Math.cos(time*.1+d)*5;
+      var alpha = .08 + .12*(.5+.5*Math.sin(time*.7+d));
+      ctx.fillStyle = manifest > .2 ? 'rgba(255,215,160,'+alpha+')' : 'rgba(205,165,255,'+alpha+')';
+      ctx.beginPath(); ctx.arc(x,y,.45+(d%3)*.28+beat*.25,0,6.2831853); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawSerpentEye(time, vis, depthPhase, gnosisPhase, manifestPhase, beat, px, py) {
+    if (vis <= 0.01) return;
+
+    var eyeW = minDim * (0.245 + depthPhase * 0.03);
+    var eyeH = eyeW * 0.60;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.globalAlpha = vis;
+
+    ctx.drawImage(eyeTex, -eyeW, -eyeH, eyeW * 2, eyeH * 2);
+
+    var openY = eyeH * (0.50 + depthPhase * 0.14);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(-eyeW * 0.90, 0);
+    ctx.quadraticCurveTo(0, -openY * 1.25, eyeW * 0.90, 0);
+    ctx.quadraticCurveTo(0, openY * 1.08, -eyeW * 0.90, 0);
+    ctx.closePath();
+    ctx.clip();
+
+    var shade = ctx.createRadialGradient(0, openY * 0.15, eyeW * 0.12, 0, 0, eyeW * 0.85);
+    shade.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    shade.addColorStop(0.68, 'rgba(2, 0, 6, 0.58)');
+    shade.addColorStop(1, 'rgba(0, 0, 0, 0.96)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(-eyeW, -eyeH, eyeW * 2, eyeH * 2);
+
+    var slitW = eyeW * (0.092 - depthPhase * 0.044 - gnosisPhase * 0.018 + manifestPhase * 0.022 + beat * 0.01);
+    if (slitW < 2.1) slitW = 2.1;
+    var slitH = openY * 1.15;
+
+    ctx.fillStyle = '#000000';
+    ctx.beginPath();
+    ctx.moveTo(0, -slitH);
+    ctx.quadraticCurveTo(slitW, 0, 0, slitH);
+    ctx.quadraticCurveTo(-slitW, 0, 0, -slitH);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.globalCompositeOperation = 'lighter';
+    var glow = ctx.createRadialGradient(0, 0, slitW * 0.3, 0, 0, eyeW * 0.42);
+    if (manifestPhase > 0.1) {
+      glow.addColorStop(0, 'rgba(255, 228, 180, ' + (0.38 + manifestPhase * 0.45 + beat * 0.12) + ')');
+      glow.addColorStop(0.55, 'rgba(185, 115, 215, ' + (0.18 + manifestPhase * 0.22) + ')');
+    } else {
+      glow.addColorStop(0, 'rgba(230, 170, 255, ' + (0.32 + depthPhase * 0.42 + beat * 0.12) + ')');
+      glow.addColorStop(0.55, 'rgba(125, 35, 225, ' + (0.18 + depthPhase * 0.22) + ')');
+    }
+    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, eyeW * 0.42, 0, 6.2831853);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255, 248, 240, ' + (0.65 + beat * 0.25) + ')';
+    ctx.beginPath();
+    ctx.arc(0, 0, 1.35 + beat * 0.5, 0, 6.2831853);
+    ctx.fill();
+
+    var sx = -eyeW * 0.16 + px * 8;
+    var sy = -openY * 0.30 + py * 5;
+    var sGrad = ctx.createRadialGradient(sx, sy, 0, sx, sy, eyeW * 0.085);
+    sGrad.addColorStop(0, 'rgba(255, 245, 255, 0.50)');
+    sGrad.addColorStop(0.5, 'rgba(185, 130, 255, 0.18)');
+    sGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = sGrad;
+    ctx.beginPath();
+    ctx.arc(sx, sy, eyeW * 0.085, 0, 6.2831853);
+    ctx.fill();
+
+    ctx.restore();
+
+    ctx.globalCompositeOperation = 'lighter';
+    var rimR = Math.floor(180 + manifestPhase * 68);
+    var rimG = Math.floor(110 + manifestPhase * 95);
+    var rimB = Math.floor(255 - manifestPhase * 125);
+    ctx.strokeStyle = 'rgba(' + rimR + ',' + rimG + ',' + rimB + ', ' + (0.34 + depthPhase * 0.30) + ')';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(-eyeW * 0.90, 0);
+    ctx.quadraticCurveTo(0, -openY * 1.25, eyeW * 0.90, 0);
+    ctx.quadraticCurveTo(0, openY * 1.08, -eyeW * 0.90, 0);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  var t0 = 0;
+  var started = false;
+  var completed = false;
+  var SESSION_SEC = 1980.0;
+  var phaseMark = document.getElementById('phaseMark');
+  var startScreen = document.getElementById('startScreen');
+  var startButton = document.getElementById('startButton');
+
+  function beginSession() {
+    if (started) return;
+    started = true;
+    t0 = Date.now();
+    initAudioEngine();
+    startScreen.style.opacity = '0';
+    startScreen.style.pointerEvents = 'none';
+    phaseMark.style.opacity = '1';
+    window.setTimeout(function(){ startScreen.style.display = 'none'; }, 1900);
+  }
+  startButton.addEventListener('click', beginSession);
+
+  function render() {
+    var elapsed = started ? Math.min((Date.now() - t0) * 0.001, SESSION_SEC) : 0;
+
+    var autoX = Math.sin(elapsed * 0.18) * 0.22;
+    var autoY = Math.cos(elapsed * 0.14) * 0.18;
+    tiltX += ((targetX + autoX) - tiltX) * 0.04;
+    tiltY += ((targetY + autoY) - tiltY) * 0.04;
+
+    var progress = elapsed / SESSION_SEC;
+
+    var bTime = elapsed % 1.71428;
+    var beat = bTime < 0.32 ? Math.sin((bTime / 0.32) * Math.PI) : 0.0;
+
+    var depthPhase = smooth(0.015, 0.34, progress);
+    var gnosisPhase = smooth(0.335, 0.48, progress) * (1.0 - smooth(0.64, 0.665, progress));
+    var manifestPhase = smooth(0.665, 0.83, progress) * (1.0 - smooth(0.985, 1.0, progress));
+    phaseMark.textContent = progress < 1/3 ? 'NIGREDO' : (progress < 2/3 ? 'ALBEDO' : 'RUBEDO');
+
+    var fadeOut = 1.0 - smooth(0.91, 0.998, progress);
+    var vis = (0.62 + 0.38 * smooth(0.0, 0.04, progress)) * fadeOut;
+
+    if (gl) {
+      gl.uniform2f(uRes, glCanvas.width, glCanvas.height);
+      gl.uniform1f(uTime, elapsed);
+      gl.uniform1f(uProg, progress);
+      gl.uniform1f(uGnosis, gnosisPhase);
+      gl.uniform1f(uManifest, manifestPhase);
+      gl.uniform1f(uBeat, beat);
+      gl.uniform2f(uTilt, tiltX, tiltY);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      ctx.clearRect(0, 0, w, h);
+    } else {
+      drawFallbackAbyss(elapsed, depthPhase, manifestPhase, beat, tiltX, tiltY);
+    }
+
+    if (vis > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = vis;
+      drawAbyssalFilaments(elapsed, depthPhase, manifestPhase, beat, tiltX, tiltY);
+      drawAlchemicalTransmutation(elapsed, depthPhase, gnosisPhase, manifestPhase, beat, tiltX, tiltY);
+      drawSerpentEye(elapsed, vis, depthPhase, gnosisPhase, manifestPhase, beat, tiltX, tiltY);
+      ctx.restore();
+    }
+    if (started && elapsed >= SESSION_SEC && !completed) {
+      completed = true;
+      phaseMark.textContent = 'THE WORK IS COMPLETE';
+      phaseMark.style.opacity = '0.72';
+      if (aCtx && masterGain && aCtx.state === 'running') {
+        masterGain.gain.cancelScheduledValues(aCtx.currentTime);
+        masterGain.gain.setValueAtTime(Math.max(masterGain.gain.value, 0.001), aCtx.currentTime);
+        masterGain.gain.exponentialRampToValueAtTime(0.001, aCtx.currentTime + 4);
+      }
+    }
+    requestAnimationFrame(render);
+  }
+
+  requestAnimationFrame(render);
+})();
 </script>
 </body>
 </html>
