@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#000000">
-<title>PORTA ABYSSI — VI (Abyssal Parallax)</title>
+<title>PORTA ABYSSI — VII (Pure Psychophysics)</title>
 <style>
 :root{color-scheme:dark;background:#000}
 *{box-sizing:border-box}
@@ -96,7 +96,6 @@ uniform vec2 u_resolution;
 uniform float u_time;
 uniform float u_phase;
 uniform float u_envelope;
-uniform vec2 u_tilt;      // 3D-параллакс от гироскопа (глубина колодца)
 uniform sampler2D u_sigil;
 
 #define PI 3.141592653589793
@@ -140,14 +139,14 @@ void main(){
   vec2 uv = (gl_FragCoord.xy - 0.5 * u_resolution) / minRes;
   vec2 screenUV = gl_FragCoord.xy / u_resolution;
   screenUV.y = 1.0 - screenUV.y;
-  float aa = 1.55 / minRes;
+  float aa = 1.50 / minRes;
 
   float t = u_time;
 
-  // Драматургия 22-минутного цикла (1320 сек):
-  // I. 0-5 мин: Вход, подавление саккад, настройка 10 Гц -> 6 Гц
-  // II. 5-16.5 мин: Эффект Троксслера (замирание и растворение периферии, глубокая тета 4.5 Гц)
-  // III. 16.5-22 мин: Всплеск 40 Гц гамма-ясности, поглощение сигилы зрачком (17-я мин)
+  // Психофизиологическая прогрессия 22 минут (1320 сек):
+  // I. 0-5 мин: Подавление саккад глаз, спуск бинаурального ритма 10 Гц -> 6 Гц
+  // II. 5-16.5 мин: Эффект Троксслера (замирание периферии, глубокая тета 4.5 Гц, скотопическая бездна)
+  // III. 16.5-22 мин: Всплеск 40 Гц гамма-ясности, поглощение личной сигилы зрачком на 17-й минуте
   float troxlerIn = smoothstep(0.22, 0.45, u_phase);
   float troxlerOut = smoothstep(0.75, 0.85, u_phase);
   float troxlerFade = troxlerIn * (1.0 - troxlerOut);
@@ -155,28 +154,24 @@ void main(){
   float p2 = smoothstep(0.18, 0.72, u_phase);
   float p3 = smoothstep(0.75, 0.92, u_phase);
 
+  // Парасимпатический дыхательный ритм (плавное замедление с 11с до 13.5с в глубокой фазе)
   float breathPeriod = mix(11.0, 13.5, troxlerFade);
   float breath = 0.5 + 0.5 * sin(TAU * t / breathPeriod - PI * 0.5);
+
+  // Автономное «дыхание» глубины (Z-ось без датчиков движения телефона)
+  float abyssZoom = 1.0 + 0.024 * (breath - 0.5) * 2.0;
+  float innerZoom = 1.0 + 0.036 * sin(TAU * t / (breathPeriod * 2.0) - PI * 0.5);
 
   float microTheta = sin(TAU * 4.5 * t);
   float microGamma = sin(TAU * 40.0 * t) * p3;
 
-  float scale = 1.0 + 0.022 * (breath - 0.5) * 2.0;
+  // Строгая неподвижная ось симметрии (никакого смещения от движения рук)
+  vec2 p = uv / abyssZoom;
+  vec2 pDeep = uv / innerZoom;
 
-  // 7 ЭШЕЛОНОВ ГЛУБИНЫ (3D-параллакс проекций от гироскопа: от поверхности стекла до дна бездны)
-  vec2 pAstrolabe = (uv + u_tilt * 0.008) / scale; // Z = -0.1 (внешний обод астролябии)
-  vec2 pOuroboros = (uv + u_tilt * 0.016) / scale; // Z = -0.25 (орбита змея)
-  vec2 pTriangle  = (uv + u_tilt * 0.026) / scale; // Z = -0.45 (портал перевернутого треугольника)
-  vec2 pSigil     = (uv + u_tilt * 0.036) / scale; // Z = -0.65 (алхимический ромб и крылья)
-  vec2 pPupil     = (uv + u_tilt * 0.048) / scale; // Z = -0.85 (якорь Ока Змеи)
-  vec2 pAbyss     = (uv + u_tilt * 0.068) / scale; // Z = -1.25 (глубокая чешуя и бездна за зрачком)
-
-  float rBase = length(uv / scale);
-  float rAstro = length(pAstrolabe);
-  float aAstro = atan(pAstrolabe.y, pAstrolabe.x);
-  float rOuro = length(pOuroboros);
-  float aOuro = atan(pOuroboros.y, pOuroboros.x);
-  float rAbyss = length(pAbyss);
+  float r = length(p);
+  float angle = atan(p.y, p.x);
+  float rDeep = length(pDeep);
 
   vec3 gold = vec3(0.56, 0.43, 0.24);
   vec3 goldLit = vec3(0.96, 0.78, 0.46);
@@ -185,10 +180,10 @@ void main(){
   vec3 scotopicEmerald = vec3(0.03, 0.28, 0.19);
   vec3 col = vec3(0.0);
 
-  // СЛОЙ 1 (Z = -1.25): Скотопическая фрактальная чешуя Вороного на глубине
-  vec2 cellP = pAbyss * 13.5;
-  float breathWarp = 0.016 * sin(cellP.y * 0.65 + t * TAU / breathPeriod) * (1.0 - 0.75 * troxlerFade);
-  cellP += vec2(breathWarp, -breathWarp * 0.7) + 0.0025 * microTheta * sin(cellP.yx * 1.4);
+  // 1. Скотопическая фрактальная чешуя Вороного (507 нм спектр палочек сетчатки)
+  vec2 cellP = pDeep * 13.5;
+  float breathWarp = 0.015 * sin(cellP.y * 0.65 + t * TAU / breathPeriod) * (1.0 - 0.75 * troxlerFade);
+  cellP += vec2(breathWarp, -breathWarp * 0.7) + 0.0022 * microTheta * sin(cellP.yx * 1.4);
   vec2 cell = floor(cellP), local = fract(cellP);
   float nearest = 10.0, second = 10.0;
   for(int y = -1; y <= 1; y++){
@@ -202,24 +197,24 @@ void main(){
     }
   }
   float voronoiEdge = 1.0 - smoothstep(0.022, 0.055, second - nearest);
-  float scaleMask = 1.0 - smoothstep(0.18, 0.68, rAbyss);
+  float scaleMask = 1.0 - smoothstep(0.18, 0.68, rDeep);
   vec3 scaleCol = mix(gold, scotopicEmerald, 0.48 + 0.35 * p2);
   col += scaleCol * voronoiEdge * scaleMask * (0.095 + 0.045 * p2) * (1.0 - 0.50 * troxlerFade);
 
-  // СЛОЙ 2 (Z = -1.1): Логарифмическая воронка погружения
+  // 2. Логарифмическая воронка погружения (Z-перспектива внутрь)
   float driftSpeed = mix(0.055, 0.004, troxlerFade) + 0.04 * p3;
-  float logPhase = fract(log(max(rAbyss, 0.001)) * 1.55 + t * driftSpeed);
+  float logPhase = fract(log(max(rDeep, 0.001)) * 1.55 + t * driftSpeed);
   float logRings = 1.0 - smoothstep(0.015, 0.042, abs(logPhase - 0.5));
-  col += mix(bloodLit, scotopicEmerald, 0.35) * logRings * (1.0 - smoothstep(0.14, 0.58, rAbyss)) * (0.18 * (1.0 - 0.7 * troxlerFade));
+  col += mix(bloodLit, scotopicEmerald, 0.35) * logRings * (1.0 - smoothstep(0.14, 0.58, rDeep)) * (0.18 * (1.0 - 0.7 * troxlerFade));
 
   float periphAlpha = 1.0 - 0.82 * troxlerFade;
 
-  // СЛОЙ 3 (Z = -0.25): Уроборос с текстурированным чешуйчатым телом и хищной головой
+  // 3. Чешуйчатый Уроборос на орбите
   float orbit = t * 0.062 * (1.0 - 0.92 * troxlerFade);
-  float ringR = 0.345 + 0.0022 * microTheta * sin(aOuro * 7.0 + t * 0.25) * (1.0 - troxlerFade);
-  float radial = abs(rOuro - ringR);
-  float bodyWidth = 0.013 + 0.0015 * sin(aOuro * 3.0 + orbit);
-  float rel = mod(aOuro - orbit + TAU, TAU);
+  float ringR = 0.345 + 0.0022 * microTheta * sin(angle * 7.0 + t * 0.25) * (1.0 - troxlerFade);
+  float radial = abs(r - ringR);
+  float bodyWidth = 0.013 + 0.0015 * sin(angle * 3.0 + orbit);
+  float rel = mod(angle - orbit + TAU, TAU);
   float headAngle = 0.14 + 0.04 * sin(t * 0.18) * (1.0 - troxlerFade);
   float headDist = abs(mod(rel - headAngle + PI, TAU) - PI);
   float headMask = 1.0 - smoothstep(0.075, 0.115, headDist);
@@ -228,16 +223,14 @@ void main(){
   float actualWidth = bodyWidth * (0.45 + 0.55 * tailTaper);
   float bodyCore = 1.0 - smoothstep(actualWidth, actualWidth + aa * 1.4, radial);
   float bodyRim = 1.0 - smoothstep(0.0012, 0.0012 + aa, abs(radial - actualWidth));
-  // Мелкая штриховка чешуи внутри тела змея
-  float snakeScales = 0.65 + 0.35 * sin(rel * 95.0) * cos((rOuro - ringR) * 320.0);
+  float snakeScales = 0.65 + 0.35 * sin(rel * 95.0) * cos((r - ringR) * 320.0);
   float serpent = bodyCore * (1.0 - 0.92 * headMask);
 
   col += mix(blood, bloodLit, 0.65) * serpent * snakeScales * 0.85 * periphAlpha;
   col += gold * bodyRim * (1.0 - 0.92 * headMask) * 0.75 * periphAlpha;
   col += bloodLit * exp(-pow(radial / 0.026, 2.0)) * 0.15 * periphAlpha;
 
-  // Детализированная голова змея, заглатывающая хвост
-  vec2 hp = rotate2(pOuroboros, -orbit - headAngle);
+  vec2 hp = rotate2(p, -orbit - headAngle);
   vec2 hLocal = hp - vec2(ringR, 0.0);
   float upperJaw = sdTriangle(hLocal, vec2(-0.036, -0.017), vec2(0.034, 0.002), vec2(-0.025, 0.003));
   float lowerJaw = sdTriangle(hLocal, vec2(-0.032, 0.016), vec2(0.026, 0.006), vec2(-0.022, 0.005));
@@ -247,48 +240,44 @@ void main(){
   ) * headMask;
   col += goldLit * jawInk * 0.92 * periphAlpha;
 
-  // СЛОЙ 4 (Z = -0.1): Внешние астролябические кольца и 36 градуировочных насечек
-  col += gold * (1.0 - smoothstep(0.0018, 0.0018 + aa, abs(rAstro - 0.265))) * 0.62 * periphAlpha;
-  col += gold * (1.0 - smoothstep(0.0015, 0.0015 + aa, abs(rAstro - 0.398))) * 0.50 * periphAlpha;
-  col += gold * (1.0 - smoothstep(0.0012, 0.0012 + aa, abs(rAstro - 0.438))) * 0.38 * periphAlpha;
+  // 4. Астролябические кольца и 36 градуировочных деканов
+  col += gold * (1.0 - smoothstep(0.0018, 0.0018 + aa, abs(r - 0.265))) * 0.62 * periphAlpha;
+  col += gold * (1.0 - smoothstep(0.0015, 0.0015 + aa, abs(r - 0.398))) * 0.50 * periphAlpha;
+  col += gold * (1.0 - smoothstep(0.0012, 0.0012 + aa, abs(r - 0.438))) * 0.38 * periphAlpha;
 
   for(int i = 0; i < 36; i++){
     float a = TAU * float(i) / 36.0 - t * 0.015 * (1.0 - troxlerFade);
     vec2 dir = vec2(cos(a), sin(a));
     float inner = 0.402;
     float outer = (i % 3 == 0) ? 0.434 : 0.420;
-    float tick = sdSegment(pAstrolabe, dir * inner, dir * outer);
+    float tick = sdSegment(p, dir * inner, dir * outer);
     col += goldLit * (1.0 - smoothstep(0.0013, 0.0013 + aa, tick)) * (i % 3 == 0 ? 0.62 : 0.34) * periphAlpha;
   }
 
-  // СЛОЙ 5 (Z = -0.45): Двойной перевернутый треугольник Воды/Бездны (строго острием ВНИЗ)
-  float triangle = abs(sdTriangle(pTriangle, vec2(0.0, -0.258), vec2(-0.222, 0.146), vec2(0.222, 0.146)));
+  // 5. Двойной перевернутый треугольник Воды/Бездны (строго острием ВНИЗ)
+  float triangle = abs(sdTriangle(p, vec2(0.0, -0.258), vec2(-0.222, 0.146), vec2(0.222, 0.146)));
   col += goldLit * (1.0 - smoothstep(0.0020, 0.0020 + aa, triangle)) * 0.80 * (1.0 - 0.65 * troxlerFade);
 
-  float innerTriangle = abs(sdTriangle(pTriangle, vec2(0.0, -0.206), vec2(-0.178, 0.116), vec2(0.178, 0.116)));
+  float innerTriangle = abs(sdTriangle(p, vec2(0.0, -0.206), vec2(-0.178, 0.116), vec2(0.178, 0.116)));
   col += gold * (1.0 - smoothstep(0.0014, 0.0014 + aa, innerTriangle)) * 0.50 * (1.0 - 0.65 * troxlerFade);
 
-  // СЛОЙ 6 (Z = -0.65): Алхимическая ось, осевой ромб и точная графика сигила с чертежа
-  float axisLine = (1.0 - smoothstep(0.0014, 0.0014 + aa, abs(pSigil.x))) * (1.0 - smoothstep(0.44, 0.49, abs(pSigil.y)));
+  // 6. Алхимическая ось, осевой ромб и точная графика сигила
+  float axisLine = (1.0 - smoothstep(0.0014, 0.0014 + aa, abs(p.x))) * (1.0 - smoothstep(0.44, 0.49, abs(p.y)));
   col += gold * axisLine * 0.55 * (1.0 - 0.65 * troxlerFade);
 
-  float diamond = abs(abs(pSigil.x) * 1.48 + abs(pSigil.y) * 0.66 - 0.128);
+  float diamond = abs(abs(p.x) * 1.48 + abs(p.y) * 0.66 - 0.128);
   col += goldLit * (1.0 - smoothstep(0.0016, 0.0016 + aa, diamond)) * 0.58 * (1.0 - 0.5 * troxlerFade);
 
   float sigAlpha = 1.0 - 0.55 * troxlerFade;
   for(int side = -1; side <= 1; side += 2){
     float s = float(side);
-    // Главные восходящие лучи крыльев
-    float v1 = sdSegment(pSigil, vec2(0.0, 0.035), vec2(s * 0.142, 0.128));
-    // Острые стреловидные наконечники на концах крыльев
-    float v2 = sdSegment(pSigil, vec2(s * 0.142, 0.128), vec2(s * 0.108, 0.128));
-    float v3 = sdSegment(pSigil, vec2(s * 0.142, 0.128), vec2(s * 0.142, 0.095));
-    // Двойные поперечные замки (перекладины)
-    float c1 = sdSegment(pSigil, vec2(s * 0.052, 0.092), vec2(s * 0.084, 0.058));
-    float c2 = sdSegment(pSigil, vec2(s * 0.078, 0.109), vec2(s * 0.110, 0.075));
-    // Нижние опорные лучи с Т-образными завершениями
-    float b1 = sdSegment(pSigil, vec2(0.0, -0.065), vec2(s * 0.125, -0.145));
-    float b2 = sdSegment(pSigil, vec2(s * 0.112, -0.155), vec2(s * 0.138, -0.135));
+    float v1 = sdSegment(p, vec2(0.0, 0.035), vec2(s * 0.142, 0.128));
+    float v2 = sdSegment(p, vec2(s * 0.142, 0.128), vec2(s * 0.108, 0.128));
+    float v3 = sdSegment(p, vec2(s * 0.142, 0.128), vec2(s * 0.142, 0.095));
+    float c1 = sdSegment(p, vec2(s * 0.052, 0.092), vec2(s * 0.084, 0.058));
+    float c2 = sdSegment(p, vec2(s * 0.078, 0.109), vec2(s * 0.110, 0.075));
+    float b1 = sdSegment(p, vec2(0.0, -0.065), vec2(s * 0.125, -0.145));
+    float b2 = sdSegment(p, vec2(s * 0.112, -0.155), vec2(s * 0.138, -0.135));
 
     col += goldLit * (1.0 - smoothstep(0.0016, 0.0016 + aa, v1)) * 0.65 * sigAlpha;
     col += goldLit * (1.0 - smoothstep(0.0015, 0.0015 + aa, v2)) * 0.58 * sigAlpha;
@@ -299,11 +288,11 @@ void main(){
     col += gold * (1.0 - smoothstep(0.0013, 0.0013 + aa, b2)) * 0.46 * sigAlpha;
   }
 
-  // Ритуальное растворение личной сигилы на 17-й минуте
+  // 7. Ритуальное растворение личной сигилы на 17-й минуте (1020 сек)
   float dissolve = smoothstep(1020.0, 1035.0, t);
   float sigilFlare = smoothstep(1015.0, 1020.0, t) * (1.0 - smoothstep(1020.0, 1026.0, t));
   if(dissolve < 1.0){
-    vec2 sCentered = (screenUV - 0.5 + u_tilt * 0.03) / scale;
+    vec2 sCentered = (screenUV - 0.5) / abyssZoom;
     float pull = 1.0 + dissolve * 6.5;
     sCentered = rotate2(sCentered * pull, dissolve * 2.2);
     float noiseDissolve = hash21(gl_FragCoord.xy + fract(t) * 100.0);
@@ -313,18 +302,20 @@ void main(){
     col += goldLit * finalSigil * (0.78 + 0.85 * sigilFlare);
   }
 
-  // СЛОЙ 7 (Z = -0.85): Центральный якорь — Острый линзовидный зрачок (Vesica Piscis)
-  float pupilD = 0.067 + 0.004 * (1.0 - breath) + 0.003 * p3;
-  float pupilSDF = sdVesica(pPupil, 0.086, pupilD);
+  // 8. Абсолютно неподвижный по центру якорь — Око Змеи (Vesica Piscis)
+  // Сужается при активизации и расширяется в глубоком трансе (пупиллометрическая обратная связь)
+  float pupilD = 0.067 + 0.004 * (1.0 - breath) - 0.004 * troxlerFade + 0.003 * p3;
+  float pupilSDF = sdVesica(p, 0.086, pupilD);
   float insidePupil = 1.0 - smoothstep(-0.0015, 0.0015, pupilSDF);
   float pupilAura = exp(-pow(max(pupilSDF, 0.0) / 0.034, 2.0));
-  col += bloodLit * pupilAura * (0.62 + 0.25 * troxlerFade + 0.42 * sigilFlare);
+  col += bloodLit * pupilAura * (0.62 + 0.28 * troxlerFade + 0.42 * sigilFlare);
 
   float pupilEdge = 1.0 - smoothstep(0.0008, 0.0028 + aa, abs(pupilSDF));
   col += goldLit * pupilEdge * (0.98 + 0.02 * microGamma);
   col = mix(col, vec3(0.0), insidePupil);
 
-  float vignette = 1.0 - smoothstep(0.38, 0.78, rBase);
+  // Эффект Ганцфельда (мягкое обсидиановое виньетирование)
+  float vignette = 1.0 - smoothstep(0.38, 0.78, r);
   col *= vignette;
   col *= 0.88 + 0.12 * breath;
   col *= u_envelope;
@@ -372,7 +363,6 @@ const uResolution = gl.getUniformLocation(program, 'u_resolution');
 const uTime = gl.getUniformLocation(program, 'u_time');
 const uPhase = gl.getUniformLocation(program, 'u_phase');
 const uEnvelope = gl.getUniformLocation(program, 'u_envelope');
-const uTilt = gl.getUniformLocation(program, 'u_tilt');
 const uSigil = gl.getUniformLocation(program, 'u_sigil');
 
 let active = false;
@@ -385,39 +375,6 @@ let masterGain = null;
 let breathGain = null;
 let audioNodes = [];
 let wakeLock = null;
-let lastHeartbeatTime = 0;
-
-// --- 3D-Параллакс от гироскопа (глубина проекций при наклоне iPhone) ---
-let targetTiltX = 0.0, targetTiltY = 0.0;
-let currentTiltX = 0.0, currentTiltY = 0.0;
-let baseBeta = null, baseGamma = null;
-
-function handleOrientation(e){
-  if(e.beta === null || e.gamma === null) return;
-  if(baseBeta === null){
-    baseBeta = e.beta;
-    baseGamma = e.gamma;
-  }
-  const dGamma = Math.max(-25, Math.min(25, e.gamma - baseGamma));
-  const dBeta = Math.max(-25, Math.min(25, e.beta - baseBeta));
-  targetTiltX = dGamma / 25.0;
-  targetTiltY = -dBeta / 25.0;
-}
-
-async function initGyroscope(){
-  baseBeta = null;
-  baseGamma = null;
-  try{
-    if(typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function'){
-      const permission = await DeviceOrientationEvent.requestPermission();
-      if(permission === 'granted'){
-        window.addEventListener('deviceorientation', handleOrientation, {passive:true});
-      }
-    } else if('DeviceOrientationEvent' in window){
-      window.addEventListener('deviceorientation', handleOrientation, {passive:true});
-    }
-  }catch(_){}
-}
 
 // --- Модуль начертания личной сигилы ---
 let holdStart = 0;
@@ -612,6 +569,7 @@ async function startAudio(){
   breathGain.gain.setValueAtTime(0.85, now);
   breathGain.connect(masterGain);
 
+  // Соматический моно-суббас 55 Гц
   const sub = audioContext.createOscillator();
   const subGain = audioContext.createGain();
   sub.type = 'sine';
@@ -622,6 +580,7 @@ async function startAudio(){
   sub.start();
   audioNodes.push(sub, subGain);
 
+  // Трехфазная прогрессия бинаурального ритма (10 Гц -> 6 Гц -> 4.5 Гц -> 6 Гц)
   const merger = audioContext.createChannelMerger(2);
   const leftOsc = audioContext.createOscillator();
   const rightCarrierOsc = audioContext.createOscillator();
@@ -651,8 +610,10 @@ async function startAudio(){
   rightCarrierOsc.start();
   audioNodes.push(leftOsc, rightCarrierOsc, leftGain, rightGain, merger);
 
+  // Бесконечный нисходящий Тон Шепарда
   startShepardDescender(audioContext, breathGain, now);
 
+  // Акустическая бездна: отфильтрованный коричневый шум (175 Гц) с орбитальным панорамированием
   const noiseSource = audioContext.createBufferSource();
   noiseSource.buffer = createBrownNoiseBuffer(audioContext);
   noiseSource.loop = true;
@@ -679,6 +640,7 @@ async function startAudio(){
   panLfo.start();
   audioNodes.push(noiseSource, lpf, panner, panLfo, noiseGain);
 
+  // Финальный всплеск 40 Гц гамма-ясности (16.5 - 22 мин)
   const gammaCarrier = audioContext.createOscillator();
   const gammaMod = audioContext.createOscillator();
   const gammaModDepth = audioContext.createGain();
@@ -705,6 +667,7 @@ async function startAudio(){
   gammaMod.start();
   audioNodes.push(gammaCarrier, gammaMod, gammaModDepth, gammaGain);
 
+  // Парасимпатический LFO дыхания (12 секунд)
   const lfo = audioContext.createOscillator();
   const lfoDepth = audioContext.createGain();
   lfo.type = 'sine';
@@ -730,19 +693,6 @@ function draw(now){
     return;
   }
 
-  // Плавная интерполяция гироскопического параллакса + естественное микро-дыхание перспективы
-  const idleDriftX = Math.sin(elapsed * 0.17) * 0.08;
-  const idleDriftY = Math.cos(elapsed * 0.13) * 0.08;
-  currentTiltX += ((targetTiltX + idleDriftX) - currentTiltX) * 0.05;
-  currentTiltY += ((targetTiltY + idleDriftY) - currentTiltY) * 0.05;
-
-  if(elapsed - lastHeartbeatTime >= 12.0){
-    lastHeartbeatTime = elapsed;
-    if(navigator.vibrate){
-      try{ navigator.vibrate([35, 140, 25]); }catch(_){}
-    }
-  }
-
   const phase = Math.min(elapsed / SESSION_DURATION, 1.0);
   let env = 1.0;
   if(elapsed < FADE_IN_SEC){
@@ -757,7 +707,6 @@ function draw(now){
   gl.uniform1f(uTime, elapsed);
   gl.uniform1f(uPhase, phase);
   gl.uniform1f(uEnvelope, env);
-  gl.uniform2f(uTilt, currentTiltX, currentTiltY);
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, sigilTex);
   gl.uniform1i(uSigil, 0);
@@ -772,10 +721,8 @@ async function enter(){
   document.body.classList.add('active');
   entry.hidden = true;
   startTime = performance.now();
-  lastHeartbeatTime = 0;
   window.scrollTo(0, 1);
 
-  await initGyroscope();
   await requestWakeLock();
   try{
     if(document.documentElement.requestFullscreen){
@@ -793,7 +740,6 @@ async function enter(){
 
 function finishStop(){
   cancelAnimationFrame(animationFrame);
-  window.removeEventListener('deviceorientation', handleOrientation);
   audioNodes.forEach(node => {
     try{ if(typeof node.stop === 'function') node.stop(); }catch(_){}
     try{ node.disconnect(); }catch(_){}
