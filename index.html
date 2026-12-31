@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#000000">
-<title>PORTA ABYSSI — Obsidian</title>
+<title>PORTA ABYSSI — Obsidian · 33 min</title>
 <style>
 :root{color-scheme:dark;background:#000}
 *{box-sizing:border-box}
@@ -272,6 +272,8 @@ let masterGain=null;
 let breathGain=null;
 let audioNodes=[];
 let stopTimer=0;
+const SESSION_DURATION_MS=33*60*1000;
+let sessionTimer=0;
 
 function resize(){
   const dpr=Math.min(window.devicePixelRatio||1,2);
@@ -382,6 +384,9 @@ async function enter(){
   document.body.classList.add('active');
   entry.hidden=true;
   startTime=performance.now();
+  // Автоматическое завершение так, чтобы трёхсекундное затухание
+  // закончилось ровно к отметке 33:00 от запуска.
+  sessionTimer=window.setTimeout(stop,SESSION_DURATION_MS-3050);
 
   try{
     const fsPromise=document.documentElement.requestFullscreen?
@@ -398,6 +403,8 @@ async function enter(){
 }
 
 function finishStop(){
+  if(sessionTimer){window.clearTimeout(sessionTimer);sessionTimer=0;}
+  if(stopTimer){window.clearTimeout(stopTimer);stopTimer=0;}
   audioNodes.forEach(node=>{
     try{if(typeof node.stop==='function')node.stop();}catch(_){}
     try{node.disconnect();}catch(_){}
@@ -424,6 +431,7 @@ function finishStop(){
 
 function stop(){
   if(!active||stopping)return;
+  if(sessionTimer){window.clearTimeout(sessionTimer);sessionTimer=0;}
   stopping=true;
   cancelAnimationFrame(animationFrame);
   if(audioContext&&masterGain){
