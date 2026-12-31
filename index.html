@@ -26,7 +26,7 @@
   #gl { z-index: 1; }
   #hud { z-index: 2; pointer-events: none; }
   #startScreen { position:fixed; inset:0; z-index:5; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:18px; background:radial-gradient(ellipse at 50% 48%,rgba(37,13,57,.48),rgba(0,0,0,.96) 68%); color:#e7d5ff; font-family:Georgia,serif; text-align:center; transition:opacity 1.8s ease; }
-  #startScreen h1 { font-size:clamp(20px,5vw, thirtypx); font-size:clamp(20px,5vw,30px); letter-spacing:.22em; font-weight:400; text-shadow:0 0 24px rgba(170,105,255,.55); }
+  #startScreen h1 { font-size:clamp(20px,5vw,30px); letter-spacing:.22em; font-weight:400; text-shadow:0 0 24px rgba(170,105,255,.55); }
   #startScreen p { font-size:11px; letter-spacing:.24em; color:rgba(220,194,255,.62); }
   #startButton { margin-top:22px; padding:15px 34px; border:1px solid rgba(205,166,255,.55); border-radius:2px; color:#eadbff; background:rgba(32,12,52,.35); font:12px Georgia,serif; letter-spacing:.28em; }
   #startButton:active { background:rgba(120,65,160,.28); }
@@ -465,33 +465,6 @@ void main() {
     ctx.restore();
   }
 
-  function drawBlombosGlyph(gx, gy, size, angle, alpha, strokeCol) {
-    ctx.save();
-    ctx.translate(gx, gy);
-    ctx.rotate(angle);
-    ctx.strokeStyle = strokeCol + alpha + ')';
-    ctx.lineWidth = 1.05;
-
-    ctx.beginPath();
-    ctx.moveTo(0, -size);
-    ctx.lineTo(size * 0.65, 0);
-    ctx.lineTo(0, size);
-    ctx.lineTo(-size * 0.65, 0);
-    ctx.closePath();
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.moveTo(-size * 0.32, -size * 0.5);
-    ctx.lineTo(size * 0.32, size * 0.5);
-    ctx.moveTo(size * 0.32, -size * 0.5);
-    ctx.lineTo(-size * 0.32, size * 0.5);
-    ctx.moveTo(0, -size * 0.72);
-    ctx.lineTo(0, size * 0.72);
-    ctx.stroke();
-
-    ctx.restore();
-  }
-
   function drawAlchemicalTransmutation(time, depthPhase, gnosisPhase, manifestPhase, beat, px, py) {
     var baseR = minDim * (0.39 - depthPhase * 0.025 + manifestPhase * 0.025);
     var alphaBase = 0.28 + depthPhase * 0.28 + gnosisPhase * 0.22 + beat * 0.04;
@@ -505,10 +478,28 @@ void main() {
     ctx.translate(cx, cy);
     ctx.globalCompositeOperation = 'lighter';
 
+    // Stationary eleven-point star, set behind the ring and never rotated.
+    var starAlpha = 0.045 + depthPhase * 0.055 + gnosisPhase * 0.025;
+    var starR = minDim * 0.455;
+    ctx.save();
+    ctx.rotate(-Math.PI / 2);
+    ctx.beginPath();
+    for (var sp = 0; sp < 22; sp++) {
+      var sr = sp % 2 === 0 ? starR : starR * 0.46;
+      var sa = sp * Math.PI / 11;
+      var sx = Math.cos(sa) * sr, sy = Math.sin(sa) * sr;
+      if (sp === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    }
+    ctx.closePath();
+    ctx.strokeStyle = 'rgba(125,92,180,' + starAlpha + ')';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    ctx.restore();
+
     var stGeo = smooth(0.02, 0.35, depthPhase);
     if (stGeo > 0.01) {
       ctx.save();
-      ctx.rotate(time * 0.012 * (1.0 - manifestPhase * 0.7));
+      ctx.rotate(0);
       ctx.strokeStyle = strokeMain + (alphaBase * stGeo * 0.78) + ')';
       ctx.lineWidth = 1.1 + manifestPhase * 0.45;
 
@@ -521,24 +512,13 @@ void main() {
       ctx.strokeStyle = strokeMain + (alphaBase * stGeo * 0.42) + ')';
       ctx.stroke();
 
+      // The annular band is intentionally left free of invented glyphs.
+      // Authentic marks will only be placed here after exact source contours are verified.
+
       var sqR = baseR * 0.7071;
       ctx.strokeStyle = strokeMain + (alphaBase * stGeo * 0.82) + ')';
       ctx.lineWidth = 1.15 + manifestPhase * 0.95;
       ctx.strokeRect(-sqR, -sqR, sqR * 2, sqR * 2);
-
-      var gDist = sqR * 0.82;
-      var gSize = minDim * 0.036;
-      for (var c = 0; c < 4; c++) {
-        var cAng = c * 1.570796 + 0.785398;
-        drawBlombosGlyph(
-          Math.cos(cAng) * gDist,
-          Math.sin(cAng) * gDist,
-          gSize,
-          cAng + 1.570796,
-          alphaBase * stGeo * 0.9,
-          strokeMain
-        );
-      }
 
       var triR = sqR * 0.98;
       ctx.beginPath();
@@ -553,61 +533,75 @@ void main() {
       ctx.restore();
     }
 
+    // Volumetric Ouroboros: one continuous scaled body, with its head visibly biting its tail.
     var uroR = baseR * 0.83;
-    var segs = 260;
-    for (var strand = 0; strand < 2; strand++) {
-      ctx.beginPath();
-      for (var i = 0; i <= segs; i++) {
-        var f = i / segs;
-        var a = f * 6.2831853 + time * (strand === 0 ? 0.052 : -0.047) + strand * Math.PI;
-        var weave = Math.sin(a * 3.0 + time * 0.42) * minDim * 0.035;
-        var pulse = Math.sin(a * 2.0 - time * 0.7 + strand * Math.PI) * minDim * 0.012;
-        var r = uroR + weave * (1.0 - manifestPhase*.35) + pulse;
-        var x = Math.cos(a) * r;
-        var y = Math.sin(a) * r * (0.78 + 0.05 * Math.sin(a*2.0));
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      }
-      ctx.strokeStyle = strand === 0 ? strokeMain + (alphaBase * 0.88) + ')' : 'rgba(230,190,255,' + (alphaBase * 0.48) + ')';
-      ctx.lineWidth = (strand === 0 ? 2.2 : 1.15) + beat * 0.45;
-      ctx.shadowBlur = 12 + beat*8;
-      ctx.shadowColor = strand === 0 ? 'rgba(153,75,255,.55)' : 'rgba(235,190,255,.38)';
-      ctx.stroke();
+    var bodyRx = uroR;
+    var bodyRy = uroR * 0.78;
+    var biteA = -Math.PI * 0.50;
+    var headX = Math.cos(biteA) * bodyRx;
+    var headY = Math.sin(biteA) * bodyRy;
+    var bodyAlpha = alphaBase * (0.50 + depthPhase * 0.30);
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    for (var oi = 0; oi <= 220; oi++) {
+      var of = oi / 220;
+      var oa = biteA + 0.20 + of * (Math.PI * 2 - 0.42);
+      var wob = Math.sin(oa * 5 + time * 0.16) * minDim * 0.004;
+      var ox = Math.cos(oa) * (bodyRx + wob);
+      var oy = Math.sin(oa) * (bodyRy + wob) ;
+      if (oi === 0) ctx.moveTo(ox, oy); else ctx.lineTo(ox, oy);
     }
+    var bodyGrad = ctx.createLinearGradient(-bodyRx, -bodyRy, bodyRx, bodyRy);
+    bodyGrad.addColorStop(0, 'rgba(31,12,53,' + bodyAlpha + ')');
+    bodyGrad.addColorStop(0.34, 'rgba(42,91,67,' + (bodyAlpha * 1.08) + ')');
+    bodyGrad.addColorStop(0.70, 'rgba(92,35,77,' + bodyAlpha + ')');
+    bodyGrad.addColorStop(1, 'rgba(24,8,35,' + bodyAlpha + ')');
+    ctx.strokeStyle = bodyGrad;
+    ctx.lineWidth = minDim * 0.025;
+    ctx.shadowBlur = 13;
+    ctx.shadowColor = 'rgba(95,48,145,' + (bodyAlpha * 0.45) + ')';
+    ctx.stroke();
     ctx.shadowBlur = 0;
 
-    var stSigil = smooth(0.12, 0.50, depthPhase);
-    if (stSigil > 0.01) {
-      ctx.save();
-      ctx.rotate(-time * 0.016 * (1.0 - gnosisPhase * 0.8));
-      var sScale = 0.58 - gnosisPhase * 0.22 + manifestPhase * 0.26;
-      var sR = baseR * sScale;
-      var sAlpha = alphaBase * stSigil * (0.88 + gnosisPhase * 0.35);
-
-      ctx.strokeStyle = strokeMain + sAlpha + ')';
-      ctx.lineWidth = 1.25 + gnosisPhase * 0.75;
-
-      var nodes = [
-        [0, -1.0], [0.866, -0.5], [0.866, 0.5],
-        [0, 1.0], [-0.866, 0.5], [-0.866, -0.5]
-      ];
-      var links = [[0, 2], [2, 4], [4, 0], [1, 3], [3, 5], [5, 1]];
+    // Fine, subdued scale marks follow the body's curve.
+    for (var os = 0; os < 88; os++) {
+      var of2 = os / 88;
+      var oa2 = biteA + 0.20 + of2 * (Math.PI * 2 - 0.42);
+      var rr2 = 1 + Math.sin(oa2 * 5 + time * 0.16) * (minDim * 0.004 / Math.max(1, bodyRx));
+      var qx = Math.cos(oa2) * bodyRx * rr2;
+      var qy = Math.sin(oa2) * bodyRy * rr2;
       ctx.beginPath();
-      for (var l = 0; l < links.length; l++) {
-        var p1 = nodes[links[l][0]];
-        var p2 = nodes[links[l][1]];
-        ctx.moveTo(p1[0] * sR, p1[1] * sR);
-        ctx.lineTo(p2[0] * sR, p2[1] * sR);
-      }
-      ctx.stroke();
-
-      for (var n = 0; n < nodes.length; n++) {
-        ctx.beginPath();
-        ctx.arc(nodes[n][0] * sR, nodes[n][1] * sR, 2.0 + beat * 1.2 + gnosisPhase * 1.4, 0, 6.2831853);
-        ctx.fillStyle = 'rgba(255, 238, 215, ' + sAlpha + ')';
-        ctx.fill();
-      }
-      ctx.restore();
+      ctx.ellipse(qx, qy, minDim * 0.008, minDim * 0.0045, oa2 + Math.PI/2, 0, Math.PI*2);
+      ctx.fillStyle = 'rgba(180,133,190,' + (bodyAlpha * 0.19) + ')';
+      ctx.fill();
     }
+
+    // Head at the upper join; tapered snout curves down onto the tail tip.
+    var hx = headX, hy = headY;
+    ctx.beginPath();
+    ctx.moveTo(hx - minDim*0.035, hy - minDim*0.018);
+    ctx.quadraticCurveTo(hx - minDim*0.012, hy - minDim*0.055, hx + minDim*0.030, hy - minDim*0.020);
+    ctx.quadraticCurveTo(hx + minDim*0.040, hy + minDim*0.006, hx + minDim*0.014, hy + minDim*0.025);
+    ctx.quadraticCurveTo(hx - minDim*0.014, hy + minDim*0.034, hx - minDim*0.035, hy - minDim*0.018);
+    ctx.fillStyle = 'rgba(58,91,67,' + (bodyAlpha * 1.15) + ')';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(174,123,176,' + (bodyAlpha * 0.45) + ')';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(224,181,137,' + (bodyAlpha * 0.55) + ')';
+    ctx.beginPath(); ctx.arc(hx + minDim*0.015, hy - minDim*0.012, minDim*0.0025, 0, Math.PI*2); ctx.fill();
+    // Tail tip is visible beneath the jaw, making the bite legible.
+    ctx.beginPath();
+    ctx.moveTo(hx - minDim*0.052, hy - minDim*0.005);
+    ctx.quadraticCurveTo(hx - minDim*0.027, hy - minDim*0.018, hx - minDim*0.025, hy + minDim*0.004);
+    ctx.strokeStyle = 'rgba(35,12,43,' + (bodyAlpha * 1.2) + ')';
+    ctx.lineWidth = minDim * 0.012;
+    ctx.stroke();
+    ctx.restore();
+
+    // No substitute sigil or pseudo-glyphs are drawn in place of the historical source.
 
     if (manifestPhase > 0.01) {
       var cAlpha = manifestPhase * (0.48 + beat * 0.12);
@@ -682,90 +676,96 @@ void main() {
 
   function drawSerpentEye(time, vis, depthPhase, gnosisPhase, manifestPhase, beat, px, py) {
     if (vis <= 0.01) return;
+    var eyeW = minDim * 0.255, eyeH = eyeW * 0.64, irisR = eyeH * 0.73;
+    var pulse = 0.5 + 0.5 * Math.sin(time * 0.16);
+    ctx.save(); ctx.translate(cx, cy); ctx.globalAlpha = vis;
 
-    var eyeW = minDim * (0.245 + depthPhase * 0.03);
-    var eyeH = eyeW * 0.60;
+    // Organic socket, sculpted eyelids and deep reptilian eye cavity.
+    var bed = ctx.createRadialGradient(0,0,eyeW*.08,0,0,eyeW*1.05);
+    bed.addColorStop(0,'#160713'); bed.addColorStop(.48,'#09050C');
+    bed.addColorStop(.82,'#030207'); bed.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=bed; ctx.beginPath(); ctx.ellipse(0,0,eyeW*1.04,eyeH*1.20,0,0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-eyeW*.98,0);
+    ctx.bezierCurveTo(-eyeW*.60,-eyeH*1.08,eyeW*.46,-eyeH*1.10,eyeW*.98,-eyeH*.02);
+    ctx.bezierCurveTo(eyeW*.55,eyeH*.90,-eyeW*.50,eyeH*.96,-eyeW*.98,0); ctx.closePath();
+    var lid=ctx.createLinearGradient(0,-eyeH,0,eyeH);
+    lid.addColorStop(0,'#351020'); lid.addColorStop(.45,'#100711'); lid.addColorStop(1,'#210916');
+    ctx.fillStyle=lid; ctx.fill();
 
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.globalAlpha = vis;
+    // Iris layers: amethyst, near-black violet and oxblood.
+    ctx.save(); ctx.beginPath(); ctx.ellipse(0,0,irisR*1.10,irisR*.88,0,0,Math.PI*2); ctx.clip();
+    var nigredo = 1.0 - smooth(0.22, 0.58, depthPhase);
+    var albedo = smooth(0.18, 0.72, depthPhase) * (1.0 - smooth(0.66, 1.0, manifestPhase));
+    var rubedo = smooth(0.18, 0.78, manifestPhase);
+    var iris=ctx.createRadialGradient(-irisR*.20,-irisR*.24,irisR*.04,0,0,irisR*1.12);
+    iris.addColorStop(0, 'rgb(' + Math.floor(55 + rubedo*75) + ',' + Math.floor(112 - rubedo*70) + ',' + Math.floor(82 + albedo*35) + ')');
+    iris.addColorStop(.24, 'rgb(' + Math.floor(34 + albedo*48 + rubedo*72) + ',' + Math.floor(83 - rubedo*63) + ',' + Math.floor(72 + nigredo*48 + albedo*38) + ')');
+    iris.addColorStop(.52, 'rgb(' + Math.floor(22 + rubedo*65) + ',' + Math.floor(37 - rubedo*24) + ',' + Math.floor(52 + albedo*30) + ')');
+    iris.addColorStop(.78, '#160A20'); iris.addColorStop(1,'#030207');
+    ctx.fillStyle=iris; ctx.fillRect(-irisR*1.2,-irisR,irisR*2.4,irisR*2);
 
-    ctx.drawImage(eyeTex, -eyeW, -eyeH, eyeW * 2, eyeH * 2);
-
-    var openY = eyeH * (0.50 + depthPhase * 0.14);
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(-eyeW * 0.90, 0);
-    ctx.quadraticCurveTo(0, -openY * 1.25, eyeW * 0.90, 0);
-    ctx.quadraticCurveTo(0, openY * 1.08, -eyeW * 0.90, 0);
-    ctx.closePath();
-    ctx.clip();
-
-    var shade = ctx.createRadialGradient(0, openY * 0.15, eyeW * 0.12, 0, 0, eyeW * 0.85);
-    shade.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    shade.addColorStop(0.68, 'rgba(2, 0, 6, 0.58)');
-    shade.addColorStop(1, 'rgba(0, 0, 0, 0.96)');
-    ctx.fillStyle = shade;
-    ctx.fillRect(-eyeW, -eyeH, eyeW * 2, eyeH * 2);
-
-    var slitW = eyeW * (0.092 - depthPhase * 0.044 - gnosisPhase * 0.018 + manifestPhase * 0.022 + beat * 0.01);
-    if (slitW < 2.1) slitW = 2.1;
-    var slitH = openY * 1.15;
-
-    ctx.fillStyle = '#000000';
-    ctx.beginPath();
-    ctx.moveTo(0, -slitH);
-    ctx.quadraticCurveTo(slitW, 0, 0, slitH);
-    ctx.quadraticCurveTo(-slitW, 0, 0, -slitH);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.globalCompositeOperation = 'lighter';
-    var glow = ctx.createRadialGradient(0, 0, slitW * 0.3, 0, 0, eyeW * 0.42);
-    if (manifestPhase > 0.1) {
-      glow.addColorStop(0, 'rgba(255, 228, 180, ' + (0.38 + manifestPhase * 0.45 + beat * 0.12) + ')');
-      glow.addColorStop(0.55, 'rgba(185, 115, 215, ' + (0.18 + manifestPhase * 0.22) + ')');
-    } else {
-      glow.addColorStop(0, 'rgba(230, 170, 255, ' + (0.32 + depthPhase * 0.42 + beat * 0.12) + ')');
-      glow.addColorStop(0.55, 'rgba(125, 35, 225, ' + (0.18 + depthPhase * 0.22) + ')');
+    // Dark vascular branches beneath the corneal surface, with slow shadow movement.
+    for(var v=0;v<38;v++){
+      var a=v/38*Math.PI*2+Math.sin(time*.035+v*1.41)*.018;
+      var ri=irisR*(.22+(v%4)*.025), ro=irisR*(.79+(v%5)*.025);
+      var drift=Math.sin(time*(.12+(v%3)*.025)+v*1.7)*.025;
+      var q=.5+.5*Math.sin(time*.21-v*.83);
+      ctx.beginPath(); ctx.moveTo(Math.cos(a)*ri,Math.sin(a)*ri*.86);
+      ctx.quadraticCurveTo(Math.cos(a+drift)*(ri+ro)*.5,Math.sin(a+drift)*(ri+ro)*.43,
+        Math.cos(a+drift)*ro,Math.sin(a+drift)*ro*.86);
+      ctx.strokeStyle='rgba(13,2,13,'+(.18+q*.13)+')'; ctx.lineWidth=.65+q*.35; ctx.stroke();
+      if(v%3===0){
+        var t=.5+.5*Math.sin(time*.17-v*1.1), rr=ri+(ro-ri)*t;
+        ctx.beginPath(); ctx.arc(Math.cos(a+drift*t)*rr,Math.sin(a+drift*t)*rr*.86,1,0,Math.PI*2);
+        ctx.fillStyle='rgba(111,22,72,'+(.10+q*.08)+')'; ctx.fill();
+      }
     }
-    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(0, 0, eyeW * 0.42, 0, 6.2831853);
-    ctx.fill();
+    for(var f=0;f<96;f++){
+      var fa=f/96*Math.PI*2, fi=irisR*(.30+(f%4)*.025), fo=irisR*(.72+(f%7)*.025);
+      var fp=.5+.5*Math.sin(time*.11+f*.61), red=f%5===0?105:(f%2===0?75:52);
+      ctx.beginPath(); ctx.moveTo(Math.cos(fa)*fi,Math.sin(fa)*fi*.86);
+      ctx.lineTo(Math.cos(fa)*fo,Math.sin(fa)*fo*.86);
+      ctx.strokeStyle='rgba('+Math.floor(red + rubedo*55)+','+Math.floor(34 + nigredo*28)+','+Math.floor((f%5===0?65:75) + albedo*28)+','+(.13+fp*.13)+')'; ctx.lineWidth=.7; ctx.stroke();
+    }
 
-    ctx.fillStyle = 'rgba(255, 248, 240, ' + (0.65 + beat * 0.25) + ')';
-    ctx.beginPath();
-    ctx.arc(0, 0, 1.35 + beat * 0.5, 0, 6.2831853);
-    ctx.fill();
-
-    var sx = -eyeW * 0.16 + px * 8;
-    var sy = -openY * 0.30 + py * 5;
-    var sGrad = ctx.createRadialGradient(sx, sy, 0, sx, sy, eyeW * 0.085);
-    sGrad.addColorStop(0, 'rgba(255, 245, 255, 0.50)');
-    sGrad.addColorStop(0.5, 'rgba(185, 130, 255, 0.18)');
-    sGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = sGrad;
-    ctx.beginPath();
-    ctx.arc(sx, sy, eyeW * 0.085, 0, 6.2831853);
-    ctx.fill();
-
+    // Fixed vertical slit pupil: no tracking, no pulse, no size change.
+    var slitW=irisR*.105, slitH=irisR*.70;
+    ctx.fillStyle='#010104'; ctx.beginPath(); ctx.moveTo(0,-slitH);
+    ctx.bezierCurveTo(slitW*.8,-slitH*.42,slitW,slitH*.42,0,slitH);
+    ctx.bezierCurveTo(-slitW,slitH*.42,-slitW*.8,-slitH*.42,0,-slitH);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle='rgba(139,35,85,.25)'; ctx.lineWidth=1.1;
+    ctx.beginPath(); ctx.ellipse(0,0,irisR*1.08,irisR*.86,0,0,Math.PI*2); ctx.stroke();
     ctx.restore();
 
-    ctx.globalCompositeOperation = 'lighter';
-    var rimR = Math.floor(180 + manifestPhase * 68);
-    var rimG = Math.floor(110 + manifestPhase * 95);
-    var rimB = Math.floor(255 - manifestPhase * 125);
-    ctx.strokeStyle = 'rgba(' + rimR + ',' + rimG + ',' + rimB + ', ' + (0.34 + depthPhase * 0.30) + ')';
-    ctx.lineWidth = 1.3;
-    ctx.beginPath();
-    ctx.moveTo(-eyeW * 0.90, 0);
-    ctx.quadraticCurveTo(0, -openY * 1.25, eyeW * 0.90, 0);
-    ctx.quadraticCurveTo(0, openY * 1.08, -eyeW * 0.90, 0);
-    ctx.stroke();
-
+    // Corneal sheen and small natural reflection.
+    var sheen=ctx.createRadialGradient(-irisR*.30,-irisR*.30,0,-irisR*.30,-irisR*.30,irisR*.42);
+    sheen.addColorStop(0,'rgba(224,190,224,'+(.14+pulse*.035)+')');
+    sheen.addColorStop(.28,'rgba(132,70,145,.07)'); sheen.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=sheen; ctx.beginPath(); ctx.ellipse(0,0,irisR*1.10,irisR*.88,0,0,Math.PI*2); ctx.fill();
+    var scaleReveal = 0.10 + depthPhase * 0.15 + manifestPhase * 0.10;
+    for(var sc=0;sc<44;sc++){
+      var sa=sc/44*Math.PI*2;
+      var sx=Math.cos(sa)*eyeW*.91, sy=Math.sin(sa)*eyeH*1.04;
+      var sw=eyeW*(.030 + (sc%3)*.004), sh=eyeH*(.050 + (sc%4)*.004);
+      ctx.beginPath();
+      ctx.moveTo(sx-sw,sy);
+      ctx.quadraticCurveTo(sx-sw*.85,sy-sh,sx,sy-sh*.92);
+      ctx.quadraticCurveTo(sx+sw*.92,sy-sh,sx+sw,sy);
+      ctx.quadraticCurveTo(sx+sw*.48,sy+sh*.32,sx,sy+sh*.18);
+      ctx.quadraticCurveTo(sx-sw*.48,sy+sh*.32,sx-sw,sy);
+      ctx.closePath();
+      ctx.fillStyle='rgba(20,8,24,'+(scaleReveal*.42)+')'; ctx.fill();
+      ctx.strokeStyle='rgba(91,44,75,'+(scaleReveal*(.48+.18*Math.sin(time*.09+sc*1.7)))+')';
+      ctx.lineWidth=.65; ctx.stroke();
+    }
+    // Fixed fixation point precisely at the composition/pupil centre.
+    var fpGlow=ctx.createRadialGradient(0,0,0,0,0,minDim*.014);
+    fpGlow.addColorStop(0,'rgba(91,222,157,.42)');
+    fpGlow.addColorStop(.32,'rgba(123,89,211,.20)');
+    fpGlow.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=fpGlow; ctx.beginPath(); ctx.arc(0,0,minDim*.014,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='rgba(115,210,165,.72)'; ctx.beginPath(); ctx.arc(0,0,1.15,0,Math.PI*2); ctx.fill();
     ctx.restore();
   }
 
