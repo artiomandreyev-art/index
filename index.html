@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#000000">
-<title>PORTA ABYSSI — Obsidian OLED</title>
+<title>PORTA ABYSSI — IV (Troxler & Shepard)</title>
 <style>
 :root{color-scheme:dark;background:#000}
 *{box-sizing:border-box}
@@ -14,30 +14,59 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
 body{position:fixed;inset:0;touch-action:none;-webkit-user-select:none;user-select:none;cursor:default}
 body.active{cursor:none}
 #scene{position:fixed;inset:0;width:100%;height:100%;display:block;background:#000}
+#sigil-canvas{position:fixed;inset:0;width:100%;height:100%;display:block;pointer-events:none;z-index:5}
+#sigil-canvas.drawing{pointer-events:auto;cursor:crosshair}
+
 #entry{
   position:fixed;inset:0;display:grid;place-items:center;
   border:0;padding:0;margin:0;background:#000;color:#8c734b;
   cursor:pointer;-webkit-tap-highlight-color:transparent;z-index:10;
 }
-#entry span{
-  display:block;width:16px;height:16px;border-radius:50%;
-  background:#b89758;box-shadow:0 0 28px rgba(184,151,88,0.75);
-  transition:transform 0.5s ease, opacity 0.5s ease;
+#entry-ring{
+  position:relative;width:58px;height:58px;border-radius:50%;
+  display:grid;place-items:center;
 }
-#entry:active span{transform:scale(1.6);opacity:1}
+#entry-ring svg{
+  position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);
+}
+#entry-ring circle{
+  fill:none;stroke:#b89758;stroke-width:1.5;
+  stroke-dasharray:170;stroke-dashoffset:170;
+  transition:stroke-dashoffset 0.1s linear;
+}
+#entry-dot{
+  display:block;width:14px;height:14px;border-radius:50%;
+  background:#b89758;box-shadow:0 0 28px rgba(184,151,88,0.8);
+  transition:transform 0.4s ease, background 0.4s ease;
+}
+#entry:active #entry-dot{transform:scale(1.35)}
 #entry[hidden]{display:none}
 </style>
 </head>
 <body>
 <canvas id="scene"></canvas>
-<button id="entry" type="button" aria-label="Активировать"><span></span></button>
+<canvas id="sigil-canvas"></canvas>
+<button id="entry" type="button" aria-label="Активировать">
+  <div id="entry-ring">
+    <svg viewBox="0 0 58 58"><circle id="hold-progress" cx="29" cy="29" r="27"/></svg>
+    <span id="entry-dot"></span>
+  </div>
+</button>
 
 <script>
 (()=> {
 'use strict';
 
+const SESSION_DURATION = 1320.0; // Строго 22 минуты (1320 секунд)
+const FADE_IN_SEC = 5.0;
+const FADE_OUT_SEC = 8.0;
+
 const canvas = document.getElementById('scene');
+const sigilCanvas = document.getElementById('sigil-canvas');
+const sigilCtx = sigilCanvas.getContext('2d');
 const entry = document.getElementById('entry');
+const holdCircle = document.getElementById('hold-progress');
+
 const gl = canvas.getContext('webgl2', {
   alpha:false, antialias:true, depth:false, stencil:false,
   powerPreference:'high-performance', preserveDrawingBuffer:false
@@ -48,6 +77,14 @@ if(!gl){
   return;
 }
 
+const sigilTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, sigilTex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0,0,0,0]));
+
 const vertexSource = `#version 300 es
 in vec2 a_position;
 void main(){ gl_Position = vec4(a_position, 0.0, 1.0); }`;
@@ -57,6 +94,9 @@ precision highp float;
 out vec4 outColor;
 uniform vec2 u_resolution;
 uniform float u_time;
+uniform float u_phase;    // 0.0 -> 1.0 прогресс 22-минутного цикла
+uniform float u_envelope; // плавный вход и выход
+uniform sampler2D u_sigil;
 
 #define PI 3.141592653589793
 #define TAU 6.283185307179586
@@ -97,27 +137,47 @@ float sdVesica(vec2 p, float r, float d){
 void main(){
   float minRes = min(u_resolution.x, u_resolution.y);
   vec2 uv = (gl_FragCoord.xy - 0.5 * u_resolution) / minRes;
+  vec2 screenUV = gl_FragCoord.xy / u_resolution;
+  screenUV.y = 1.0 - screenUV.y;
   float aa = 1.6 / minRes;
 
   float t = u_time;
-  float breath = 0.5 + 0.5 * sin(TAU * t / 11.0 - PI * 0.5);
-  float micro = sin(TAU * 5.5 * t);
 
-  float scale = 1.0 + 0.025 * (breath - 0.5) * 2.0;
+  // Фазовые кривые 22-минутного цикла (1320 сек):
+  // Фаза I (0 - 5 мин): Стабилизация и настройка
+  // Фаза II (5 - 16.5 мин): Эффект Троксслера (остановка и растворение периферии, глубокая тета)
+  // Фаза III (16.5 - 22 мин): Пик 40 Гц гамма-ясности и поглощение сигилы зрачком (17-я мин)
+  float troxlerIn = smoothstep(0.22, 0.45, u_phase);   // 5 -> 10 мин: периферия замирает и растворяется
+  float troxlerOut = smoothstep(0.75, 0.85, u_phase);  // 16.5 -> 18.7 мин: возврат контуров в Фазе III
+  float troxlerFade = troxlerIn * (1.0 - troxlerOut);  // 1.0 на пике глубокой Фазы II
+
+  float p2 = smoothstep(0.18, 0.72, u_phase);
+  float p3 = smoothstep(0.75, 0.92, u_phase);
+
+  // Парасимпатическое дыхание (от 11с до 13.5с в бездне)
+  float breathPeriod = mix(11.0, 13.5, troxlerFade);
+  float breath = 0.5 + 0.5 * sin(TAU * t / breathPeriod - PI * 0.5);
+
+  float microTheta = sin(TAU * 4.5 * t);
+  float microGamma = sin(TAU * 40.0 * t) * p3;
+
+  float scale = 1.0 + 0.022 * (breath - 0.5) * 2.0;
   vec2 p = uv / scale;
   float r = length(p);
   float angle = atan(p.y, p.x);
 
-  vec3 gold = vec3(0.58, 0.45, 0.25);
-  vec3 goldLit = vec3(0.98, 0.80, 0.48);
-  vec3 blood = vec3(0.32, 0.015, 0.02);
-  vec3 bloodLit = vec3(0.75, 0.04, 0.05);
+  // Палитра с учетом скотопического зрения (палочки сетчатки в темноте - 507 нм изумруд + латунь + багровый)
+  vec3 gold = vec3(0.56, 0.43, 0.24);
+  vec3 goldLit = vec3(0.96, 0.78, 0.46);
+  vec3 blood = vec3(0.34, 0.015, 0.02);
+  vec3 bloodLit = vec3(0.78, 0.04, 0.05);
+  vec3 scotopicEmerald = vec3(0.03, 0.28, 0.19); // Призрачный фосфорный оттенок для палочек сетчатки
   vec3 col = vec3(0.0);
 
-  // Layer 1: Voronoi organic scale texture
+  // 1. Органическая фрактальная чешуя (Диаграмма Вороного) со скотопическим изумрудным отливом
   vec2 cellP = p * 14.0;
-  float breathWarp = 0.016 * sin(cellP.y * 0.65 + t * TAU / 11.0);
-  cellP += vec2(breathWarp, -breathWarp * 0.7) + 0.003 * micro * sin(cellP.yx * 1.4);
+  float breathWarp = 0.016 * sin(cellP.y * 0.65 + t * TAU / breathPeriod) * (1.0 - 0.75 * troxlerFade);
+  cellP += vec2(breathWarp, -breathWarp * 0.7) + 0.0025 * microTheta * sin(cellP.yx * 1.4);
   vec2 cell = floor(cellP), local = fract(cellP);
   float nearest = 10.0, second = 10.0;
   for(int y = -1; y <= 1; y++){
@@ -131,92 +191,115 @@ void main(){
     }
   }
   float voronoiEdge = 1.0 - smoothstep(0.022, 0.055, second - nearest);
-  float scaleMask = 1.0 - smoothstep(0.22, 0.65, r);
-  col += gold * voronoiEdge * scaleMask * 0.095;
+  float scaleMask = 1.0 - smoothstep(0.20, 0.65, r);
+  vec3 scaleCol = mix(gold, scotopicEmerald, 0.45 + 0.35 * p2);
+  col += scaleCol * voronoiEdge * scaleMask * (0.085 + 0.045 * p2) * (1.0 - 0.55 * troxlerFade);
 
-  // Layer 2: Logarithmic inward drift (anti-Troxler adaptation)
-  float logPhase = fract(log(max(r, 0.001)) * 1.5 + t * 0.06);
+  // 2. Логарифмическое погружение вглубь (замедляется до полной статики для эффекта Троксслера)
+  float driftSpeed = mix(0.055, 0.004, troxlerFade) + 0.04 * p3;
+  float logPhase = fract(log(max(r, 0.001)) * 1.55 + t * driftSpeed);
   float logRings = 1.0 - smoothstep(0.015, 0.042, abs(logPhase - 0.5));
-  col += mix(bloodLit, gold, 0.4) * logRings * (1.0 - smoothstep(0.15, 0.55, r)) * 0.24;
+  col += mix(bloodLit, scotopicEmerald, 0.35) * logRings * (1.0 - smoothstep(0.14, 0.56, r)) * (0.18 * (1.0 - 0.7 * troxlerFade));
 
-  // Layer 3: Continuous Ouroboros fitted to portrait width
-  float orbit = t * 0.065;
-  float ringR = 0.345 + 0.003 * micro * sin(angle * 7.0 + t * 0.25);
+  // Множитель периферического затухания по Троксслеру (в Фазе II периферия растворяется в темноте)
+  float periphAlpha = 1.0 - 0.82 * troxlerFade;
+
+  // 3. Непрерывный Уроборос (в Фазе II замирает и растворяется, провоцируя галлюцинаторное заполнение)
+  float orbit = t * 0.062 * (1.0 - 0.92 * troxlerFade);
+  float ringR = 0.345 + 0.0025 * microTheta * sin(angle * 7.0 + t * 0.25) * (1.0 - troxlerFade);
   float radial = abs(r - ringR);
   float bodyWidth = 0.011 + 0.001 * sin(angle * 3.0 + orbit);
   float body = 1.0 - smoothstep(bodyWidth, bodyWidth + aa * 1.5, radial);
   float rel = mod(angle - orbit + TAU, TAU);
-  float headAngle = 0.14 + 0.04 * sin(t * 0.18);
+  float headAngle = 0.14 + 0.04 * sin(t * 0.18) * (1.0 - troxlerFade);
   float headDist = abs(mod(rel - headAngle + PI, TAU) - PI);
   float headMask = 1.0 - smoothstep(0.075, 0.11, headDist);
   float tailMask = smoothstep(0.0, 0.38, headDist);
   float serpent = body * (0.65 + 0.35 * tailMask) * (1.0 - 0.92 * headMask);
 
-  col += mix(gold, bloodLit, 0.45) * serpent * 0.88;
-  col += bloodLit * exp(-pow(radial / 0.025, 2.0)) * 0.18;
+  col += mix(gold, bloodLit, 0.45) * serpent * 0.85 * periphAlpha;
+  col += bloodLit * exp(-pow(radial / 0.025, 2.0)) * 0.16 * periphAlpha;
 
   vec2 hp = rotate2(p, -orbit - headAngle);
   float headSDF = sdTriangle(hp - vec2(ringR, 0.0), vec2(-0.032, -0.015), vec2(0.030, 0.0), vec2(-0.032, 0.015));
-  col += goldLit * (1.0 - smoothstep(0.0022, 0.0022 + aa, abs(headSDF))) * headMask * 0.88;
+  col += goldLit * (1.0 - smoothstep(0.0022, 0.0022 + aa, abs(headSDF))) * headMask * 0.85 * periphAlpha;
 
   vec2 tailP = rotate2(p, -orbit - (headAngle + TAU - 0.24));
   float tailD = sdTriangle(tailP - vec2(ringR, 0.0), vec2(-0.028, -0.008), vec2(0.026, 0.0), vec2(-0.028, 0.008));
-  col += gold * (1.0 - smoothstep(0.0018, 0.0018 + aa, abs(tailD))) * 0.48;
+  col += gold * (1.0 - smoothstep(0.0018, 0.0018 + aa, abs(tailD))) * 0.45 * periphAlpha;
 
-  // Layer 4: Astrolabe circles and 36 marks
-  col += gold * (1.0 - smoothstep(0.0018, 0.0018 + aa, abs(r - 0.265))) * 0.65;
-  col += gold * (1.0 - smoothstep(0.0015, 0.0015 + aa, abs(r - 0.398))) * 0.50;
-  col += gold * (1.0 - smoothstep(0.0012, 0.0012 + aa, abs(r - 0.438))) * 0.38;
+  // 4. Астролябические кольца и 36 градуировочных насечек
+  col += gold * (1.0 - smoothstep(0.0018, 0.0018 + aa, abs(r - 0.265))) * 0.62 * periphAlpha;
+  col += gold * (1.0 - smoothstep(0.0015, 0.0015 + aa, abs(r - 0.398))) * 0.48 * periphAlpha;
+  col += gold * (1.0 - smoothstep(0.0012, 0.0012 + aa, abs(r - 0.438))) * 0.35 * periphAlpha;
 
   for(int i = 0; i < 36; i++){
-    float a = TAU * float(i) / 36.0 - t * 0.015;
+    float a = TAU * float(i) / 36.0 - t * 0.015 * (1.0 - troxlerFade);
     vec2 dir = vec2(cos(a), sin(a));
     float inner = 0.406;
     float outer = (i % 3 == 0) ? 0.428 : 0.418;
     float tick = sdSegment(p, dir * inner, dir * outer);
-    col += goldLit * (1.0 - smoothstep(0.0013, 0.0013 + aa, tick)) * (i % 3 == 0 ? 0.58 : 0.32);
+    col += goldLit * (1.0 - smoothstep(0.0013, 0.0013 + aa, tick)) * (i % 3 == 0 ? 0.55 : 0.30) * periphAlpha;
   }
 
-  // Layer 5: Inverted triangle of the Abyss
+  // 5. Перевернутый треугольник Бездны / Воды
   vec2 triP = rotate2(p, -PI * 0.5);
   float triangle = abs(sdTriangle(triP, vec2(0.0, -0.245), vec2(-0.215, 0.148), vec2(0.215, 0.148)));
-  col += goldLit * (1.0 - smoothstep(0.0020, 0.0020 + aa, triangle)) * 0.75;
+  col += goldLit * (1.0 - smoothstep(0.0020, 0.0020 + aa, triangle)) * 0.72 * (1.0 - 0.65 * troxlerFade);
 
   float innerTriangle = abs(sdTriangle(triP, vec2(0.0, -0.200), vec2(-0.172, 0.118), vec2(0.172, 0.118)));
-  col += gold * (1.0 - smoothstep(0.0014, 0.0014 + aa, innerTriangle)) * 0.45;
+  col += gold * (1.0 - smoothstep(0.0014, 0.0014 + aa, innerTriangle)) * 0.42 * (1.0 - 0.65 * troxlerFade);
 
-  // Layer 6: Alchemical axis and Luciferian sigil vectors
+  // 6. Алхимическая ось и векторы сигила Люцифера
   float axisLine = (1.0 - smoothstep(0.0014, 0.0014 + aa, abs(p.x))) * (1.0 - smoothstep(0.42, 0.47, abs(p.y)));
-  col += gold * axisLine * 0.50;
+  col += gold * axisLine * 0.48 * (1.0 - 0.65 * troxlerFade);
 
   float diamond = abs(abs(p.x) + abs(p.y) * 0.52 - 0.082);
-  col += goldLit * (1.0 - smoothstep(0.0015, 0.0015 + aa, diamond)) * 0.45;
+  col += goldLit * (1.0 - smoothstep(0.0015, 0.0015 + aa, diamond)) * 0.42 * (1.0 - 0.5 * troxlerFade);
 
   for(int side = -1; side <= 1; side += 2){
     float s = float(side);
     float v1 = sdSegment(p, vec2(0.0, 0.125), vec2(s * 0.115, 0.222));
     float v2 = sdSegment(p, vec2(s * 0.115, 0.222), vec2(s * 0.180, 0.222));
     float v3 = sdSegment(p, vec2(s * 0.115, 0.222), vec2(s * 0.158, 0.275));
-    col += goldLit * (1.0 - smoothstep(0.0017, 0.0017 + aa, v1)) * 0.55;
-    col += gold * (1.0 - smoothstep(0.0015, 0.0015 + aa, v2)) * 0.45;
-    col += gold * (1.0 - smoothstep(0.0015, 0.0015 + aa, v3)) * 0.38;
+    col += goldLit * (1.0 - smoothstep(0.0017, 0.0017 + aa, v1)) * 0.52 * (1.0 - 0.6 * troxlerFade);
+    col += gold * (1.0 - smoothstep(0.0015, 0.0015 + aa, v2)) * 0.42 * (1.0 - 0.6 * troxlerFade);
+    col += gold * (1.0 - smoothstep(0.0015, 0.0015 + aa, v3)) * 0.35 * (1.0 - 0.6 * troxlerFade);
   }
 
-  // Layer 7: Central anchor - Vesica Piscis predator pupil
-  float pupilD = 0.068 + 0.004 * (1.0 - breath);
+  // 7. Ритуальное растворение личной сигилы в зрачке на 17-й минуте (Остин Осман Спейр: акт забвения)
+  // 1020 сек = 17.0 мин -> 1035 сек = 17.25 мин (затягивание к центру и распад)
+  float dissolve = smoothstep(1020.0, 1035.0, t);
+  float sigilFlare = smoothstep(1015.0, 1020.0, t) * (1.0 - smoothstep(1020.0, 1026.0, t));
+  if(dissolve < 1.0){
+    vec2 sCentered = (screenUV - 0.5) / scale;
+    // Затягивание сигилы в центр зрачка с легким закручиванием при распаде
+    float pull = 1.0 + dissolve * 6.5;
+    sCentered = rotate2(sCentered * pull, dissolve * 2.2);
+    // Фрактальный распад краев линии при поглощении
+    float noiseDissolve = hash21(gl_FragCoord.xy + fract(t) * 100.0);
+    float sigilAlpha = texture(u_sigil, sCentered + 0.5).a;
+    float particles = step(dissolve * 0.98, noiseDissolve);
+    float finalSigil = sigilAlpha * particles * (1.0 - dissolve);
+    col += goldLit * finalSigil * (0.75 + 0.85 * sigilFlare);
+  }
+
+  // 8. Центральный якорь: Острый линзовидный зрачок (Vesica Piscis) - остается неподвижным и четким всегда
+  float pupilD = 0.067 + 0.004 * (1.0 - breath) + 0.003 * p3;
   float pupilSDF = sdVesica(p, 0.085, pupilD);
   float insidePupil = 1.0 - smoothstep(-0.0015, 0.0015, pupilSDF);
   float pupilAura = exp(-pow(max(pupilSDF, 0.0) / 0.032, 2.0));
-  col += bloodLit * pupilAura * 0.58;
+  col += bloodLit * pupilAura * (0.58 + 0.25 * troxlerFade + 0.4 * sigilFlare);
 
   float pupilEdge = 1.0 - smoothstep(0.0008, 0.0028 + aa, abs(pupilSDF));
-  col += goldLit * pupilEdge * 1.0;
+  col += goldLit * pupilEdge * (0.96 + 0.04 * microGamma);
   col = mix(col, vec3(0.0), insidePupil);
 
-  // Soft obsidian vignette
+  // Мягкое обсидиановое виньетирование по краям
   float vignette = 1.0 - smoothstep(0.36, 0.76, r);
   col *= vignette;
   col *= 0.88 + 0.12 * breath;
+  col *= u_envelope;
   col = pow(max(col, vec3(0.0)), vec3(0.90));
   outColor = vec4(col, 1.0);
 }`;
@@ -259,9 +342,13 @@ gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
 
 const uResolution = gl.getUniformLocation(program, 'u_resolution');
 const uTime = gl.getUniformLocation(program, 'u_time');
+const uPhase = gl.getUniformLocation(program, 'u_phase');
+const uEnvelope = gl.getUniformLocation(program, 'u_envelope');
+const uSigil = gl.getUniformLocation(program, 'u_sigil');
 
 let active = false;
 let stopping = false;
+let drawingMode = false;
 let animationFrame = 0;
 let startTime = 0;
 let audioContext = null;
@@ -269,6 +356,103 @@ let masterGain = null;
 let breathGain = null;
 let audioNodes = [];
 let wakeLock = null;
+let lastHeartbeatTime = 0;
+
+// --- Модуль начертания личной сигилы (удержание 2.2с перед входом) ---
+let holdStart = 0;
+let holdRaf = 0;
+let isDrawingStroke = false;
+
+function updateHoldRing(){
+  if(!holdStart) return;
+  const elapsed = (performance.now() - holdStart) / 1000;
+  const progress = Math.min(elapsed / 2.2, 1.0);
+  holdCircle.style.strokeDashoffset = String(170 * (1.0 - progress));
+  if(progress < 1.0){
+    holdRaf = requestAnimationFrame(updateHoldRing);
+  } else {
+    openSigilPad();
+  }
+}
+
+function cancelHold(){
+  holdStart = 0;
+  cancelAnimationFrame(holdRaf);
+  holdCircle.style.strokeDashoffset = '170';
+}
+
+function openSigilPad(){
+  cancelHold();
+  drawingMode = true;
+  entry.hidden = true;
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  sigilCanvas.width = innerWidth * dpr;
+  sigilCanvas.height = innerHeight * dpr;
+  sigilCtx.scale(dpr, dpr);
+  sigilCtx.clearRect(0, 0, innerWidth, innerHeight);
+
+  sigilCtx.strokeStyle = 'rgba(184, 151, 88, 0.22)';
+  sigilCtx.lineWidth = 1;
+  sigilCtx.beginPath();
+  sigilCtx.arc(innerWidth * 0.5, innerHeight * 0.5, Math.min(innerWidth, innerHeight) * 0.22, 0, Math.PI * 2);
+  sigilCtx.stroke();
+
+  sigilCanvas.classList.add('drawing');
+}
+
+function finalizeSigilAndStart(){
+  if(!drawingMode) return;
+  drawingMode = false;
+  sigilCanvas.classList.remove('drawing');
+
+  gl.bindTexture(gl.TEXTURE_2D, sigilTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sigilCanvas);
+  sigilCtx.clearRect(0, 0, sigilCanvas.width, sigilCanvas.height);
+
+  enter();
+}
+
+sigilCanvas.addEventListener('pointerdown', e => {
+  if(!drawingMode) return;
+  isDrawingStroke = true;
+  sigilCtx.strokeStyle = 'rgba(245, 200, 118, 0.95)';
+  sigilCtx.lineWidth = 2.4;
+  sigilCtx.lineCap = 'round';
+  sigilCtx.lineJoin = 'round';
+  sigilCtx.shadowColor = 'rgba(184, 151, 88, 0.85)';
+  sigilCtx.shadowBlur = 10;
+  sigilCtx.beginPath();
+  sigilCtx.moveTo(e.clientX, e.clientY);
+});
+
+sigilCanvas.addEventListener('pointermove', e => {
+  if(!drawingMode || !isDrawingStroke) return;
+  sigilCtx.lineTo(e.clientX, e.clientY);
+  sigilCtx.stroke();
+});
+
+sigilCanvas.addEventListener('pointerup', () => {
+  if(!drawingMode || !isDrawingStroke) return;
+  isDrawingStroke = false;
+  setTimeout(finalizeSigilAndStart, 350);
+});
+
+entry.addEventListener('pointerdown', () => {
+  if(active || stopping || drawingMode) return;
+  holdStart = performance.now();
+  holdRaf = requestAnimationFrame(updateHoldRing);
+});
+
+entry.addEventListener('pointerup', () => {
+  if(drawingMode) return;
+  const wasQuickTap = holdStart > 0 && (performance.now() - holdStart) < 2200;
+  cancelHold();
+  if(wasQuickTap && !active && !stopping){
+    enter();
+  }
+});
+
+entry.addEventListener('pointercancel', cancelHold);
 
 async function requestWakeLock(){
   try{
@@ -299,42 +483,58 @@ window.addEventListener('resize', resize, {passive:true});
 window.addEventListener('orientationchange', () => setTimeout(resize, 150), {passive:true});
 resize();
 
-function draw(now){
-  if(!active) return;
-  resize();
-  const t = (now - startTime) / 1000;
-  gl.useProgram(program);
-  gl.bindVertexArray(vao);
-  gl.uniform2f(uResolution, canvas.width, canvas.height);
-  gl.uniform1f(uTime, t);
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
-  animationFrame = requestAnimationFrame(draw);
+// --- Психоакустический движок (3 фазы + коричневый шум + бесконечный нисходящий Тон Шепарда + 40 Гц гамма) ---
+function createBrownNoiseBuffer(ctx){
+  const bufferSize = ctx.sampleRate * 4;
+  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+  const output = buffer.getChannelData(0);
+  let lastOut = 0.0;
+  for(let i = 0; i < bufferSize; i++){
+    const white = Math.random() * 2 - 1;
+    output[i] = (lastOut + (0.02 * white)) / 1.02;
+    lastOut = output[i];
+    output[i] *= 3.5;
+  }
+  return buffer;
 }
 
-function makeStereoCarrier(leftHz, rightHz, amplitude, destination){
-  const merger = audioContext.createChannelMerger(2);
-  const left = audioContext.createOscillator();
-  const right = audioContext.createOscillator();
-  const leftGain = audioContext.createGain();
-  const rightGain = audioContext.createGain();
+// Иллюзия бесконечного нисходящего Тона Шепарда (3 октавных слоя: 220 -> 110 -> 55 Гц с плавной колоколообразной огибающей)
+function startShepardDescender(ctx, destination, startAt){
+  const voices = 3;
+  const cycleSec = 48.0; // Полный октавный спуск за 48 секунд
+  const baseFreq = 55.0;
+  const octaves = 3.0;
 
-  left.type = 'sine';
-  right.type = 'sine';
-  left.frequency.value = leftHz;
-  right.frequency.value = rightHz;
+  for(let v = 0; v < voices; v++){
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.connect(gain);
+    gain.connect(destination);
 
-  leftGain.gain.value = amplitude;
-  rightGain.gain.value = amplitude;
+    // Программируем кривые частоты и громкости на весь 22-минутный цикл
+    const steps = Math.ceil(SESSION_DURATION / 0.5);
+    const freqCurve = new Float32Array(steps);
+    const gainCurve = new Float32Array(steps);
 
-  left.connect(leftGain);
-  right.connect(rightGain);
-  leftGain.connect(merger, 0, 0);
-  rightGain.connect(merger, 0, 1);
-  merger.connect(destination);
+    for(let i = 0; i < steps; i++){
+      const t = i * 0.5;
+      // Смещенная фаза для каждого из 3 голосов (0.0, 0.33, 0.66)
+      const phase = ((t / cycleSec) + (v / voices)) % 1.0;
+      // Нисхождение сверху вниз: от 440 Гц до 55 Гц
+      const octavePos = (1.0 - phase) * octaves;
+      freqCurve[i] = baseFreq * Math.pow(2.0, octavePos);
+      // Колоколообразная огибающая (нулевая громкость на краях диапазона, пик в середине)
+      const bell = Math.sin(Math.PI * phase);
+      gainCurve[i] = Math.pow(bell, 2.0) * 0.055;
+    }
 
-  left.start();
-  right.start();
-  audioNodes.push(left, right, leftGain, rightGain, merger);
+    osc.frequency.setValueCurveAtTime(freqCurve, startAt, SESSION_DURATION);
+    gain.gain.setValueCurveAtTime(gainCurve, startAt, SESSION_DURATION);
+
+    osc.start(startAt);
+    audioNodes.push(osc, gain);
+  }
 }
 
 async function startAudio(){
@@ -346,53 +546,168 @@ async function startAudio(){
     await audioContext.resume();
   }
 
+  const now = audioContext.currentTime;
+
   masterGain = audioContext.createGain();
-  masterGain.gain.setValueAtTime(0.001, audioContext.currentTime);
+  masterGain.gain.setValueAtTime(0.001, now);
   masterGain.connect(audioContext.destination);
 
   breathGain = audioContext.createGain();
-  breathGain.gain.setValueAtTime(0.85, audioContext.currentTime);
+  breathGain.gain.setValueAtTime(0.85, now);
   breathGain.connect(masterGain);
 
-  // Calibrated amplitudes for mobile headphones
+  // 1. Соматический суббас 55 Гц (моно)
   const sub = audioContext.createOscillator();
   const subGain = audioContext.createGain();
   sub.type = 'sine';
   sub.frequency.value = 55.0;
-  subGain.gain.value = 0.38;
+  subGain.gain.value = 0.34;
   sub.connect(subGain);
   subGain.connect(breathGain);
   sub.start();
   audioNodes.push(sub, subGain);
 
-  // 110 Hz / 115.5 Hz pure binaural theta shift (5.5 Hz)
-  makeStereoCarrier(110.0, 115.5, 0.30, breathGain);
+  // 2. Бинауральная несущая 110 Гц с прогрессией сдвига (10 Гц -> 6 Гц -> 4.5 Гц -> 6 Гц)
+  const merger = audioContext.createChannelMerger(2);
+  const leftOsc = audioContext.createOscillator();
+  const rightCarrierOsc = audioContext.createOscillator();
+  const leftGain = audioContext.createGain();
+  const rightGain = audioContext.createGain();
 
-  // 165 Hz harmonic overtone
-  const overtone = audioContext.createOscillator();
-  const overtoneGain = audioContext.createGain();
-  overtone.type = 'sine';
-  overtone.frequency.value = 165.0;
-  overtoneGain.gain.value = 0.12;
-  overtone.connect(overtoneGain);
-  overtoneGain.connect(breathGain);
-  overtone.start();
-  audioNodes.push(overtone, overtoneGain);
+  leftOsc.type = 'sine';
+  rightCarrierOsc.type = 'sine';
+  leftOsc.frequency.setValueAtTime(110.0, now);
 
-  // 11-second breath LFO
+  rightCarrierOsc.frequency.setValueAtTime(120.0, now);
+  rightCarrierOsc.frequency.linearRampToValueAtTime(116.0, now + 300.0);  // к 5 мин -> 6.0 Гц
+  rightCarrierOsc.frequency.linearRampToValueAtTime(114.5, now + 720.0);  // к 12 мин -> 4.5 Гц
+  rightCarrierOsc.frequency.setValueAtTime(114.5, now + 1020.0);          // удержание 4.5 Гц до 17 мин
+  rightCarrierOsc.frequency.linearRampToValueAtTime(116.0, now + 1320.0); // к 22 мин -> 6.0 Гц
+
+  leftGain.gain.value = 0.28;
+  rightGain.gain.value = 0.28;
+
+  leftOsc.connect(leftGain);
+  rightCarrierOsc.connect(rightGain);
+  leftGain.connect(merger, 0, 0);
+  rightGain.connect(merger, 0, 1);
+  merger.connect(breathGain);
+
+  leftOsc.start();
+  rightCarrierOsc.start();
+  audioNodes.push(leftOsc, rightCarrierOsc, leftGain, rightGain, merger);
+
+  // 3. Бесконечный нисходящий Тон Шепарда (иллюзия вечного погружения вниз)
+  startShepardDescender(audioContext, breathGain, now);
+
+  // 4. Акустическая бездна: отфильтрованный коричневый шум с орбитальным панорамированием
+  const noiseSource = audioContext.createBufferSource();
+  noiseSource.buffer = createBrownNoiseBuffer(audioContext);
+  noiseSource.loop = true;
+
+  const lpf = audioContext.createBiquadFilter();
+  lpf.type = 'lowpass';
+  lpf.frequency.value = 175.0;
+
+  const panner = audioContext.createStereoPanner();
+  const panLfo = audioContext.createOscillator();
+  panLfo.type = 'sine';
+  panLfo.frequency.value = 0.045;
+  panLfo.connect(panner.pan);
+
+  const noiseGain = audioContext.createGain();
+  noiseGain.gain.value = 0.14;
+
+  noiseSource.connect(lpf);
+  lpf.connect(panner);
+  panner.connect(noiseGain);
+  noiseGain.connect(breathGain);
+
+  noiseSource.start();
+  panLfo.start();
+  audioNodes.push(noiseSource, lpf, panner, panLfo, noiseGain);
+
+  // 5. Модуль Фазы III (16.5 - 22 мин): 40 Гц гамма-ясность на несущей 220 Гц
+  const gammaCarrier = audioContext.createOscillator();
+  const gammaMod = audioContext.createOscillator();
+  const gammaModDepth = audioContext.createGain();
+  const gammaGain = audioContext.createGain();
+
+  gammaCarrier.type = 'sine';
+  gammaCarrier.frequency.value = 220.0;
+
+  gammaMod.type = 'sine';
+  gammaMod.frequency.value = 40.0;
+  gammaModDepth.gain.value = 0.035;
+
+  gammaGain.gain.setValueAtTime(0.0001, now);
+  gammaGain.gain.setValueAtTime(0.0001, now + 990.0); // тишина первые 16.5 минут
+  gammaGain.gain.linearRampToValueAtTime(0.055, now + 1080.0); // пик к 18 мин
+  gammaGain.gain.setValueAtTime(0.055, now + 1290.0);
+
+  gammaMod.connect(gammaModDepth);
+  gammaModDepth.connect(gammaGain.gain);
+  gammaCarrier.connect(gammaGain);
+  gammaGain.connect(breathGain);
+
+  gammaCarrier.start();
+  gammaMod.start();
+  audioNodes.push(gammaCarrier, gammaMod, gammaModDepth, gammaGain);
+
+  // 6. Дыхательный LFO
   const lfo = audioContext.createOscillator();
   const lfoDepth = audioContext.createGain();
   lfo.type = 'sine';
-  lfo.frequency.value = 1.0 / 11.0;
+  lfo.frequency.value = 1.0 / 12.0;
   lfoDepth.gain.value = 0.14;
   lfo.connect(lfoDepth);
   lfoDepth.connect(breathGain.gain);
   lfo.start();
   audioNodes.push(lfo, lfoDepth);
 
-  const now = audioContext.currentTime;
-  masterGain.gain.setValueAtTime(0.001, now);
-  masterGain.gain.exponentialRampToValueAtTime(0.78, now + 4.0);
+  // Плавный вход (5 сек) и автоматическое завершение ровно на 22-й минуте (1320 сек)
+  masterGain.gain.exponentialRampToValueAtTime(0.78, now + FADE_IN_SEC);
+  masterGain.gain.setValueAtTime(0.78, now + SESSION_DURATION - FADE_OUT_SEC);
+  masterGain.gain.exponentialRampToValueAtTime(0.001, now + SESSION_DURATION);
+}
+
+function draw(now){
+  if(!active) return;
+  resize();
+  const elapsed = (now - startTime) / 1000.0;
+
+  if(elapsed >= SESSION_DURATION){
+    finishStop();
+    return;
+  }
+
+  if(elapsed - lastHeartbeatTime >= 12.0){
+    lastHeartbeatTime = elapsed;
+    if(navigator.vibrate){
+      try{ navigator.vibrate([35, 140, 25]); }catch(_){}
+    }
+  }
+
+  const phase = Math.min(elapsed / SESSION_DURATION, 1.0);
+  let env = 1.0;
+  if(elapsed < FADE_IN_SEC){
+    env = elapsed / FADE_IN_SEC;
+  } else if(elapsed > SESSION_DURATION - FADE_OUT_SEC){
+    env = Math.max(0.0, (SESSION_DURATION - elapsed) / FADE_OUT_SEC);
+  }
+
+  gl.useProgram(program);
+  gl.bindVertexArray(vao);
+  gl.uniform2f(uResolution, canvas.width, canvas.height);
+  gl.uniform1f(uTime, elapsed);
+  gl.uniform1f(uPhase, phase);
+  gl.uniform1f(uEnvelope, env);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, sigilTex);
+  gl.uniform1i(uSigil, 0);
+
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  animationFrame = requestAnimationFrame(draw);
 }
 
 async function enter(){
@@ -401,6 +716,7 @@ async function enter(){
   document.body.classList.add('active');
   entry.hidden = true;
   startTime = performance.now();
+  lastHeartbeatTime = 0;
   window.scrollTo(0, 1);
 
   await requestWakeLock();
@@ -419,6 +735,7 @@ async function enter(){
 }
 
 function finishStop(){
+  cancelAnimationFrame(animationFrame);
   audioNodes.forEach(node => {
     try{ if(typeof node.stop === 'function') node.stop(); }catch(_){}
     try{ node.disconnect(); }catch(_){}
@@ -430,6 +747,10 @@ function finishStop(){
   }
   masterGain = null;
   breathGain = null;
+
+  gl.bindTexture(gl.TEXTURE_2D, sigilTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0,0,0,0]));
+
   active = false;
   stopping = false;
   document.body.classList.remove('active');
@@ -459,7 +780,6 @@ function stop(){
   }
 }
 
-entry.addEventListener('click', enter);
 canvas.addEventListener('click', () => { if(active) stop(); });
 document.addEventListener('keydown', event => {
   if(event.key === 'Escape' && active){
