@@ -1,72 +1,429 @@
 <!doctype html>
 <html lang="ru">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="theme-color" content="#050407"><title>ALCHEMICAL GNOSIS — THE INNER DESCENT</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>PORTA ABYSSI — Obsidian</title>
 <style>
-:root{color-scheme:dark;--ink:#eee5d7;--muted:#a99b8c;--gold:#bd9460}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050407;color:var(--ink);font-family:Georgia,'Times New Roman',serif}body{touch-action:pan-y}canvas{position:fixed;inset:0;width:100%;height:100%;display:block}#scene{z-index:0}#grain{z-index:1;pointer-events:none;opacity:.12}#ui{position:fixed;inset:0;z-index:2;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;padding:max(20px,env(safe-area-inset-top)) 20px max(20px,env(safe-area-inset-bottom));text-align:center}.top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.brand{font-size:10px;letter-spacing:.28em;color:#c5b39a;text-align:left}.clock{font-size:11px;letter-spacing:.16em;color:#b9a78f}.middle{position:absolute;left:50%;top:15%;transform:translateX(-50%);width:min(88vw,560px);pointer-events:none}.phase{font-size:10px;letter-spacing:.45em;color:#c6a77d;margin-bottom:14px}.headline{font-size:clamp(20px,4vw,30px);font-weight:400;letter-spacing:.16em;line-height:1.35;text-shadow:0 0 30px #000}.prompt{margin:14px auto 0;max-width:440px;color:#c6b8a6;font-size:clamp(12px,2.4vw,15px);line-height:1.65;letter-spacing:.035em;text-shadow:0 2px 12px #000}.bottom{display:flex;flex-direction:column;align-items:center;gap:12px}.progress{width:min(260px,65vw);height:1px;background:#ffffff25;overflow:hidden}.progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4d8a70,#bd9460,#a34f55)}.micro{font-size:9px;letter-spacing:.25em;color:#978b7d}.controls{display:flex;gap:8px;pointer-events:auto;justify-content:center;flex-wrap:wrap}.controls button,.start button,.modal button{font:10px Georgia,serif;letter-spacing:.2em;color:#e5d7c3;background:#0b090bd9;border:1px solid #b69a714a;padding:11px 15px;border-radius:2px}.controls button:active,.start button:active,.modal button:active{background:#34241b}.start,.modal{position:fixed;z-index:5;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:26px;background:radial-gradient(ellipse at 50% 48%,#211a20 0%,#09070b 48%,#030304 100%);transition:opacity 1.4s}.start.hide,.modal.hide{opacity:0;pointer-events:none}.panel{max-width:560px}.eyebrow{font-size:9px;letter-spacing:.4em;color:#b59b78;margin-bottom:18px}.start h1{font-size:clamp(24px,6vw,42px);font-weight:400;letter-spacing:.16em;line-height:1.3;margin:0 0 14px}.start p,.modal p{font-size:13px;line-height:1.8;color:#b7aa9a;max-width:470px;margin:0 auto 24px}.start button{padding:15px 25px}.safety{font:10px/1.7 Arial,sans-serif;color:#887e74;margin-top:20px;max-width:450px}.modal textarea{width:min(440px,85vw);height:100px;background:#0b090b;color:#eee;border:1px solid #8e765a66;padding:12px;font:14px Georgia,serif;resize:vertical}.modal .actions{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:14px}.modal h2{font-size:clamp(20px,5vw,30px);font-weight:400;letter-spacing:.15em}.hidden{display:none!important}@media(max-height:650px){.middle{top:13%}.prompt{font-size:12px}.bottom{gap:7px}.controls button{padding:8px 11px}}
-</style></head>
+  :root { color-scheme: dark; background:#000; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#000; }
+  body { position:fixed; inset:0; touch-action:manipulation; -webkit-user-select:none; user-select:none; }
+  #scene { position:fixed; inset:0; width:100%; height:100%; display:block; background:#000; }
+  #entry {
+    position:fixed; inset:0; display:grid; place-items:center;
+    border:0; padding:0; margin:0; background:transparent; color:#8c734b;
+    cursor:pointer; -webkit-tap-highlight-color:transparent;
+  }
+  #entry span {
+    display:block; width:7px; height:7px; border-radius:50%;
+    background:#8c734b; box-shadow:0 0 12px rgba(140,115,75,.22);
+    opacity:.72; transition:opacity 1.4s ease, transform 1.4s ease;
+  }
+  #entry:active span { opacity:1; transform:scale(1.35); }
+  #entry[hidden] { display:none; }
+</style>
+</head>
 <body>
-<canvas id="scene"></canvas><canvas id="grain"></canvas>
-<div id="ui"><div class="top"><div class="brand">ALCHEMICAL GNOSIS<br>THE INNER DESCENT</div><div class="clock" id="clock">00:00 / 33:00</div></div><div class="middle"><div class="phase" id="phase">NIGREDO</div><div class="headline" id="headline">ВСТРЕЧА С ТЕНЬЮ</div><div class="prompt" id="prompt">Ничего не нужно доказывать. Просто наблюдай за тем, что появляется внутри.</div></div><div class="bottom"><div class="progress"><i id="bar"></i></div><div class="micro" id="micro">SHADOW · AWARENESS · GNOSIS · TRANSMUTATION</div><div class="controls"><button id="pause">ПАУЗА</button><button id="ground">ВЕРНУТЬСЯ</button><button id="finish">ЗАВЕРШИТЬ</button></div></div></div>
-<div class="start" id="start"><div class="panel"><div class="eyebrow">A SYMBOLIC INNER JOURNEY · 33 MINUTES</div><h1>ALCHEMICAL<br>GNOSIS</h1><p>Путь через Тень, осознание и воплощение намерения. Не нужно верить в символы или следовать им буквально. Ты остаёшься наблюдателем и сохраняешь контроль.</p><button id="begin">НАЧАТЬ ПОГРУЖЕНИЕ</button><div class="safety">Сядь или ляг удобно. Дыши естественно, не задерживай дыхание. Если возникает дискомфорт, тревога или дезориентация — нажми «Вернуться» или заверши сессию. Не используй во время вождения.</div></div></div>
-<div class="modal hide" id="groundModal"><div class="panel"><div class="eyebrow">RETURN TO THE PRESENT</div><h2>ВЕРНИСЬ В СВОЁ ТЕЛО</h2><p>Открой глаза, если они были закрыты. Почувствуй опору под собой. Назови про себя три предмета вокруг. Сделай обычный, свободный вдох и выдох.</p><div class="actions"><button id="resume">ПРОДОЛЖИТЬ</button><button id="endGround">ЗАВЕРШИТЬ</button></div></div></div>
-<div class="modal hide" id="endModal"><div class="panel"><div class="eyebrow">RUBEDO · MANIFESTATION</div><h2>ЧТО ТЫ ВОПЛОТИШЬ?</h2><p>Выбери одно небольшое, реальное действие на ближайшие 24 часа. Не обещание миру — поступок, который зависит от тебя.</p><textarea id="intention" placeholder="Моё конкретное действие..."></textarea><div class="actions"><button id="save">СОХРАНИТЬ НА УСТРОЙСТВЕ</button><button id="closeEnd">ЗАКРЫТЬ</button></div><div class="safety" id="saved"></div></div></div>
+<canvas id="scene" aria-label="Абстрактное визуальное поле"></canvas>
+<button id="entry" type="button" aria-label="Начать"><span></span></button>
+
 <script>
-(()=>{'use strict';
-const canvas=document.getElementById('scene'),ctx=canvas.getContext('2d',{alpha:false}),grain=document.getElementById('grain'),gx=grain.getContext('2d');let W=0,H=0,D=1,cx=0,cy=0,min=0,raf=0,last=0,elapsed=0,running=false,paused=false,startedAt=0,pausedAt=0,audio=null,master=null,osc=[];
-const $=id=>document.getElementById(id),TAU=Math.PI*2,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>a+(b-a)*t,smooth=(a,b,x)=>{let t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
-function resize(){D=Math.min(devicePixelRatio||1,1.65);W=innerWidth;H=innerHeight;min=Math.min(W,H);cx=W/2;cy=H/2;canvas.width=Math.round(W*D);canvas.height=Math.round(H*D);grain.width=canvas.width;grain.height=canvas.height;ctx.setTransform(D,0,0,D,0,0);gx.setTransform(D,0,0,D,0,0)}addEventListener('resize',resize,{passive:true});resize();
-const phases=[{at:0,end:660,name:'NIGREDO',title:'ВСТРЕЧА С ТЕНЬЮ',hue:145,lines:['Ничего не нужно доказывать. Просто наблюдай за тем, что появляется внутри.','Какая эмоция чаще всего остаётся невысказанной? Не ищи правильный ответ.','Вспомни повторяющуюся ситуацию. Посмотри на неё со стороны, без обвинения себя.','Если образ становится слишком тяжёлым — отступи на шаг. Ты можешь просто наблюдать.','Что эта эмоция пытается защитить: границу, потребность, ценность или страх?']},{at:660,end:1320,name:'ALBEDO',title:'ПРОЯСНЕНИЕ',hue:190,lines:['Тень не враг. Это часть опыта, которую можно увидеть яснее.','Отдели факт от истории, которую ум достраивает вокруг него.','Какую потребность скрывает эта реакция? Возможно, ответ пока неизвестен.','Представь, что можешь ответить иначе — спокойно, свободно и без насилия над собой.','Почувствуй опору. Заметь ладони, плечи, челюсть и естественное дыхание.']},{at:1320,end:1980,name:'RUBEDO',title:'ВОПЛОЩЕНИЕ',hue:8,lines:['Знание становится реальным через выбор и действие.','Представь не идеальную жизнь, а один следующий выполнимый шаг.','Увидь себя совершающим этот шаг: где ты, что делаешь, с чего начинаешь?','Что может помешать? Какой простой план поможет вернуться к выбранному действию?','Сохрани намерение. После завершения запиши один поступок на ближайшие 24 часа.']}];
-function phaseAt(t){return phases.find(p=>t>=p.at&&t<p.end)||phases[2]}
-function promptAt(t){let p=phaseAt(t),i=Math.min(p.lines.length-1,Math.floor(((t-p.at)/(p.end-p.at))*p.lines.length));return {p,i,text:p.lines[i]}}
-function drawBackground(t,p){let st=p.name==='NIGREDO'?0:p.name==='ALBEDO'?1:2;let hue=st===0?270:st===1?185:8;let g=ctx.createRadialGradient(cx,cy,min*0.02,cx,cy,Math.max(W,H)*.8);g.addColorStop(0,st===0?'#241522':st===1?'#102328':'#291416');g.addColorStop(.42,st===0?'#100d17':st===1?'#081519':'#160b10');g.addColorStop(1,'#030305');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
-// volumetric nebulae, slowly drifting; no flashing or hard geometric UI
-ctx.save();ctx.globalCompositeOperation='screen';for(let i=0;i<8;i++){let a=t*.025+i*TAU/8,rr=min*(.22+.055*Math.sin(t*.04+i));let x=cx+Math.cos(a)*rr,y=cy+Math.sin(a*1.23)*rr*.68;let r=min*(.12+.05*(.5+.5*Math.sin(t*.07+i*2)));let ng=ctx.createRadialGradient(x,y,0,x,y,r);let col=st===0?'130,62,107':st===1?'49,122,126':'151,63,45';ng.addColorStop(0,`rgba(${col},.10)`);ng.addColorStop(1,`rgba(${col},0)`);ctx.fillStyle=ng;ctx.fillRect(x-r,y-r,2*r,2*r)}ctx.restore();
-// distant particles with deterministic orbital drift
-for(let i=0;i<115;i++){let seed=i*12.9898,ang=seed+t*(.004+(i%7)*.0005),rad=min*(.13+(i%19)/19*.63);let x=cx+Math.cos(ang)*rad,y=cy+Math.sin(ang*1.17)*rad*.77;let alpha=.10+.18*(.5+.5*Math.sin(t*.22+i));ctx.fillStyle=`rgba(${st===2?'222,157,113':st===1?'131,202,190':'190,147,198'},${alpha})`;ctx.beginPath();ctx.arc(x,y,.35+(i%3)*.25,0,TAU);ctx.fill()}
-// breathing cloud follows the central aperture as one soft field
-let breath=.5+.5*Math.sin(t*.42),br=min*(.16+breath*.035);let cloud=ctx.createRadialGradient(cx,cy,br*.05,cx,cy,br*2.7);cloud.addColorStop(0,st===2?'rgba(181,83,63,.15)':'rgba(107,154,133,.13)');cloud.addColorStop(.38,st===1?'rgba(92,157,158,.08)':'rgba(128,78,143,.09)');cloud.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=cloud;ctx.fillRect(cx-br*3,cy-br*3,br*6,br*6)}
-function drawSerpent(t,p){let phase=p.name==='NIGREDO'?0:p.name==='ALBEDO'?1:2;let R=min*(W/H>.8?.315:.34),tube=min*.044,rot=-Math.PI/2+t*.055,headA=rot,gap=.20;let col=phase===0?['#172f2b','#426b54','#9d7954']:phase===1?['#254b49','#83a99a','#d2c19a']:['#4a1d24','#b45c42','#e4b66e'];
-// body path is a real continuous near-closed loop; tail end approaches the mouth
-let start=headA+gap,end=headA+TAU-gap;let pts=[];let n=260;for(let i=0;i<=n;i++){let a=mix(start,end,i/n);let wob=1+Math.sin(a*5+t*.35)*.012+Math.sin(a*11-t*.21)*.006;pts.push([cx+Math.cos(a)*R*wob,cy+Math.sin(a)*R*wob])}
-ctx.save();ctx.lineCap='round';ctx.lineJoin='round';ctx.beginPath();pts.forEach((v,i)=>i?ctx.lineTo(v[0],v[1]):ctx.moveTo(v[0],v[1]));let bodyGrad=ctx.createLinearGradient(cx-R,cy-R,cx+R,cy+R);bodyGrad.addColorStop(0,col[0]);bodyGrad.addColorStop(.45,col[1]);bodyGrad.addColorStop(1,col[0]);ctx.strokeStyle=bodyGrad;ctx.lineWidth=tube;ctx.shadowColor=col[1];ctx.shadowBlur=min*.025;ctx.stroke();ctx.shadowBlur=0;
-// underside contour
-ctx.beginPath();ctx.arc(cx,cy,R, start,end);ctx.strokeStyle='rgba(8,7,8,.75)';ctx.lineWidth=tube*.35;ctx.stroke();
-// individual overlapping scales along the entire body
-for(let i=0;i<180;i++){let a=start+(end-start)*i/179;let wob=1+Math.sin(a*5+t*.35)*.012;let x=cx+Math.cos(a)*R*wob,y=cy+Math.sin(a)*R*wob;let tangent=a+Math.PI/2;ctx.save();ctx.translate(x,y);ctx.rotate(tangent);let sz=tube*(.35+.08*Math.sin(i*.7+t*.4));ctx.beginPath();ctx.ellipse(0,0,sz*.78,sz*.48,0,0,TAU);ctx.fillStyle=i%4===0?'rgba(220,190,135,.20)':'rgba(3,8,7,.24)';ctx.fill();ctx.strokeStyle='rgba(210,186,143,.24)';ctx.lineWidth=.65;ctx.stroke();ctx.restore()}
-// living tail: tapering terminal segment curves directly into the open mouth
-let tx=cx+Math.cos(end)*R,ty=cy+Math.sin(end)*R;let hx=cx+Math.cos(headA)*R,hy=cy+Math.sin(headA)*R;let ta=end+Math.PI/2;ctx.beginPath();ctx.moveTo(tx,ty);ctx.quadraticCurveTo(cx+Math.cos(headA-.07)*(R-tube*.4),cy+Math.sin(headA-.07)*(R-tube*.4),hx-Math.cos(headA)*tube*.42,hy-Math.sin(headA)*tube*.42);ctx.strokeStyle=col[1];ctx.lineWidth=tube*.62;ctx.lineCap='round';ctx.stroke();ctx.beginPath();ctx.arc(tx,ty,tube*.28,0,TAU);ctx.fillStyle=col[2];ctx.fill();
-// head faces backward toward the tail tip. Lower jaw opens/closes around the incoming tail.
-let hx0=hx,hy0=hy;let orient=headA-Math.PI/2;ctx.translate(hx0,hy0);ctx.rotate(orient);let jaw=.5+.5*Math.sin(t*1.35);let headL=tube*1.55,headW=tube*.86;
-// skull and snout
-ctx.beginPath();ctx.moveTo(-headL*.72,-headW*.5);ctx.quadraticCurveTo(-headL*.15,-headW*1.2,headL*.62,-headW*.5);ctx.quadraticCurveTo(headL*1.0,-headW*.12,headL*.92,headW*.08);ctx.quadraticCurveTo(headL*.28,headW*.28,-headL*.72,headW*.5);ctx.closePath();let hg=ctx.createLinearGradient(0,-headW,0,headW);hg.addColorStop(0,col[2]);hg.addColorStop(.42,col[1]);hg.addColorStop(1,col[0]);ctx.fillStyle=hg;ctx.fill();ctx.strokeStyle='rgba(229,190,130,.75)';ctx.lineWidth=1.2;ctx.stroke();
-// jaw hinge and lower jaw swings down; the tail tip visibly enters the mouth gap
-ctx.beginPath();ctx.moveTo(-headL*.52,headW*.28);ctx.quadraticCurveTo(headL*.15,headW*(.55+jaw*.58),headL*.93,headW*(.12+jaw*.48));ctx.strokeStyle=col[2];ctx.lineWidth=tube*.34;ctx.stroke();
-ctx.beginPath();ctx.moveTo(headL*.67,-headW*.13);ctx.lineTo(headL*.95,-headW*.02);ctx.strokeStyle='rgba(246,219,168,.9)';ctx.lineWidth=1.4;ctx.stroke();
-// nostrils, eye and subtle slit pupil
-ctx.fillStyle='#08090a';ctx.beginPath();ctx.arc(headL*.55,-headW*.34,1.5,0,TAU);ctx.fill();ctx.beginPath();ctx.ellipse(-headL*.12,-headW*.61,headW*.19,headW*.13,-.2,0,TAU);ctx.fillStyle='#d5b87b';ctx.fill();ctx.fillStyle='#050607';ctx.beginPath();ctx.ellipse(-headL*.1,-headW*.61,headW*.055,headW*.12,0,0,TAU);ctx.fill();
-// small organic fangs at mouth entrance
-ctx.fillStyle='#e7d6b3';ctx.beginPath();ctx.moveTo(headL*.62,-headW*.12);ctx.lineTo(headL*.48,headW*.12);ctx.lineTo(headL*.77,headW*.04);ctx.fill();ctx.restore();
-// soft halo behind living animal
-let halo=ctx.createRadialGradient(cx,cy,R*.68,cx,cy,R*1.42);halo.addColorStop(0,'rgba(0,0,0,0)');halo.addColorStop(.65,phase===2?'rgba(152,64,51,.10)':'rgba(87,144,122,.10)');halo.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=halo;ctx.fillRect(cx-R*1.5,cy-R*1.5,R*3,R*3)}
-function drawEye(t,p){let st=p.name==='NIGREDO'?0:p.name==='ALBEDO'?1:2;let aperture=1+.09*Math.sin(t*.33)+.025*Math.sin(t*1.2);let rx=min*.102*aperture,ry=min*.155;let col=st===0?'#5c9675':st===1?'#8ebbb0':'#c47b55';ctx.save();ctx.globalCompositeOperation='screen';let aura=ctx.createRadialGradient(cx,cy,rx*.25,cx,cy,rx*3.2);aura.addColorStop(0,st===2?'rgba(184,75,56,.19)':'rgba(73,154,126,.17)');aura.addColorStop(.5,'rgba(99,76,137,.07)');aura.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=aura;ctx.beginPath();ctx.arc(cx,cy,rx*3.2,0,TAU);ctx.fill();ctx.restore();
-// iris and pupil are one continuous optical object; the fixation light lives inside the pupil
-ctx.save();ctx.translate(cx,cy);ctx.scale(1,ry/rx);let iris=ctx.createRadialGradient(0,0,rx*.18,0,0,rx);iris.addColorStop(0,'#030405');iris.addColorStop(.35,'#0b1714');iris.addColorStop(.53,col);iris.addColorStop(.69,st===2?'#7b4034':'#3e7868');iris.addColorStop(1,'rgba(7,8,10,0)');ctx.fillStyle=iris;ctx.beginPath();ctx.arc(0,0,rx,0,TAU);ctx.fill();for(let i=0;i<96;i++){let a=i*TAU/96;let inner=rx*(.47+.03*Math.sin(i*2.4+t*.4)),outer=rx*(.88+.035*Math.sin(i*1.7+t*.22));ctx.beginPath();ctx.moveTo(Math.cos(a)*inner,Math.sin(a)*inner);ctx.lineTo(Math.cos(a+.012)*outer,Math.sin(a+.012)*outer);ctx.strokeStyle=`rgba(${st===2?'225,153,112':'135,207,172'},${.08+.13*(.5+.5*Math.sin(i+t))})`;ctx.lineWidth=1;ctx.stroke()}
-// vertical aperture pupil; central fixation glint is embedded and scaled with it
-let pupilW=rx*(.17+.025*Math.sin(t*.33));ctx.fillStyle='#010203';ctx.beginPath();ctx.ellipse(0,0,pupilW,rx*.48,0,0,TAU);ctx.fill();let pg=ctx.createRadialGradient(0,0,0,0,0,rx*.24);pg.addColorStop(0,'rgba(178,224,190,.85)');pg.addColorStop(.18,'rgba(83,157,125,.42)');pg.addColorStop(1,'rgba(34,99,77,0)');ctx.fillStyle=pg;ctx.beginPath();ctx.ellipse(0,0,pupilW*.75,rx*.31,0,0,TAU);ctx.fill();ctx.restore()}
-function drawStar(t,p){let alpha=.10+.06*Math.sin(t*.1);ctx.save();ctx.translate(cx,cy);ctx.strokeStyle=`rgba(205,174,128,${alpha})`;ctx.lineWidth=.75;let r=min*.43;ctx.beginPath();for(let i=0;i<11;i++){let v=(i*5)%11,a=-Math.PI/2+v*TAU/11,x=Math.cos(a)*r,y=Math.sin(a)*r;i?ctx.lineTo(x,y):ctx.moveTo(x,y)}ctx.closePath();ctx.stroke();ctx.restore()}
-function draw(t){let p=phaseAt(t);drawBackground(t,p);drawStar(t,p);drawSerpent(t,p);drawEye(t,p);}
-function makeGrain(){gx.clearRect(0,0,W,H);let n=500;for(let i=0;i<n;i++){let x=Math.random()*W,y=Math.random()*H;gx.fillStyle=`rgba(230,220,205,${Math.random()*.11})`;gx.fillRect(x,y,.7,.7)}}makeGrain();
-function updateUI(t){let p=phaseAt(t),v=promptAt(t);$('phase').textContent=p.name;$('headline').textContent=p.title;$('prompt').textContent=v.text;$('clock').textContent=`${fmt(t)} / 33:00`;$('bar').style.width=`${100*t/1980}%`;$('micro').textContent=p.name==='NIGREDO'?'SHADOW · RECOGNITION':p.name==='ALBEDO'?'AWARENESS · REFRAMING':'GNOSIS · ACTION · INTEGRATION';}
-function fmt(s){let n=Math.floor(s);return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0')}
-function audioStart(){if(audio)return;try{audio=new (window.AudioContext||window.webkitAudioContext)();master=audio.createGain();master.gain.value=.0001;master.connect(audio.destination);let base=audio.createOscillator(),o2=audio.createOscillator(),lfo=audio.createOscillator(),lg=audio.createGain();base.type='sine';base.frequency.value=55;o2.type='sine';o2.frequency.value=82.4;lfo.frequency.value=.07;lg.gain.value=7;lfo.connect(lg);lg.connect(base.frequency);let g1=audio.createGain(),g2=audio.createGain();g1.gain.value=.11;g2.gain.value=.025;base.connect(g1);o2.connect(g2);g1.connect(master);g2.connect(master);base.start();o2.start();lfo.start();osc=[base,o2,lfo];master.gain.setTargetAtTime(.14,audio.currentTime,3)}catch(e){audio=null}}
-function audioPause(on){if(!audio||!master)return;master.gain.setTargetAtTime(on ? 0.0001 : 0.14,audio.currentTime,.5)}
-function frame(ts){if(!running||paused)return;if(!last)last=ts;let dt=Math.min(.25,(ts-last)/1000);last=ts;elapsed+=dt;draw(elapsed);updateUI(elapsed);if(elapsed>=1980){elapsed=1980;running=false;audioPause(true);$('endModal').classList.remove('hide');$('intention').focus();return}raf=requestAnimationFrame(frame)}
-function begin(){$('start').classList.add('hide');running=true;paused=false;last=0;audioStart();if(audio&&audio.state==='suspended')audio.resume();raf=requestAnimationFrame(frame);$('pause').textContent='ПАУЗА'}
-$('begin').addEventListener('click',begin);$('pause').addEventListener('click',()=>{if(!running)return;paused=!paused;if(paused){cancelAnimationFrame(raf);audioPause(true);$('pause').textContent='ПРОДОЛЖИТЬ'}else{last=0;audioPause(false);$('pause').textContent='ПАУЗА';raf=requestAnimationFrame(frame)}});
-function ground(){if(!running)return;paused=true;cancelAnimationFrame(raf);audioPause(true);$('groundModal').classList.remove('hide')}$('ground').addEventListener('click',ground);$('resume').addEventListener('click',()=>{$('groundModal').classList.add('hide');paused=false;last=0;audioPause(false);$('pause').textContent='ПАУЗА';raf=requestAnimationFrame(frame)});$('endGround').addEventListener('click',()=>{$('groundModal').classList.add('hide');finish()});$('finish').addEventListener('click',finish);
-function finish(){running=false;paused=false;cancelAnimationFrame(raf);audioPause(true);$('endModal').classList.remove('hide')}$('save').addEventListener('click',()=>{let value=$('intention').value.trim();if(value){try{localStorage.setItem('alchemical_gnosis_intention',JSON.stringify({text:value,created:new Date().toISOString()}));$('saved').textContent='Намерение сохранено локально на этом устройстве.'}catch(e){$('saved').textContent='Не удалось сохранить. Запиши намерение отдельно.'}}else $('saved').textContent='Сначала запиши конкретное действие.'});$('closeEnd').addEventListener('click',()=>{$('endModal').classList.add('hide');$('start').classList.remove('hide');elapsed=0;draw(0);updateUI(0)});
-// initial artwork preview before start
-draw(0);updateUI(0);document.addEventListener('visibilitychange',()=>{if(document.hidden&&running&&!paused){paused=true;cancelAnimationFrame(raf);audioPause(true);$('pause').textContent='ПРОДОЛЖИТЬ'}});window.addEventListener('pagehide',()=>{if(audio)audio.close()});
+(() => {
+'use strict';
+
+const canvas = document.getElementById('scene');
+const entry = document.getElementById('entry');
+const gl = canvas.getContext('webgl2', {
+  alpha:false, antialias:true, depth:false, stencil:false,
+  powerPreference:'high-performance', preserveDrawingBuffer:false
+});
+if (!gl) {
+  entry.title = 'Для этого визуального режима требуется браузер с поддержкой WebGL2.';
+  return;
+}
+
+const vertexSource = `#version 300 es
+in vec2 a_position;
+void main(){ gl_Position=vec4(a_position,0.0,1.0); }`;
+
+const fragmentSource = `#version 300 es
+precision highp float;
+out vec4 outColor;
+uniform vec2 u_resolution;
+uniform float u_time;
+uniform float u_breath;
+uniform float u_micro;
+
+#define PI 3.141592653589793
+#define TAU 6.283185307179586
+
+float hash21(vec2 p){
+  p=fract(p*vec2(123.34,456.21));
+  p+=dot(p,p+45.32);
+  return fract(p.x*p.y);
+}
+float sdSegment(vec2 p, vec2 a, vec2 b){
+  vec2 pa=p-a, ba=b-a;
+  float h=clamp(dot(pa,ba)/max(dot(ba,ba),1e-5),0.0,1.0);
+  return length(pa-ba*h);
+}
+float sdTriangle(vec2 p, vec2 a, vec2 b, vec2 c){
+  float d=min(sdSegment(p,a,b),min(sdSegment(p,b,c),sdSegment(p,c,a)));
+  float s=sign((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x));
+  float e1=(b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x);
+  float e2=(c.x-b.x)*(p.y-b.y)-(c.y-b.y)*(p.x-b.x);
+  float e3=(a.x-c.x)*(p.y-c.y)-(a.y-c.y)*(p.x-c.x);
+  bool inside=(e1*s>=0.0)&&(e2*s>=0.0)&&(e3*s>=0.0);
+  return inside ? -d : d;
+}
+float lineAA(float d,float w){
+  return 1.0-smoothstep(w,w+1.35/u_resolution.y,d);
+}
+float ringLine(float d,float radius,float width){
+  return 1.0-smoothstep(width,width+1.4/u_resolution.y,abs(d-radius));
+}
+vec2 rot(vec2 p,float a){
+  float c=cos(a),s=sin(a);
+  return mat2(c,-s,s,c)*p;
+}
+float arcLine(vec2 p,float radius,float angle,float span,float width){
+  float a=atan(p.y,p.x)-angle;
+  a=mod(a+PI,TAU)-PI;
+  float along=abs(a)*radius;
+  float edge=max(0.0,abs(a)-span)*radius;
+  float d=length(vec2(max(abs(length(p)-radius)-width,0.0),edge));
+  return 1.0-smoothstep(0.7/u_resolution.y,2.1/u_resolution.y,d);
+}
+void main(){
+  vec2 uv=(gl_FragCoord.xy-0.5*u_resolution)/u_resolution.y;
+  float t=u_time;
+  float breath=0.5+0.5*sin(TAU*t/11.0-PI*0.5);
+  float macro=0.5-0.5*cos(TAU*t/11.0);
+  float micro=sin(TAU*5.5*t);
+  float scale=1.0+0.018*(breath-0.5)*2.0;
+  vec2 p=uv/scale;
+  float r=length(p);
+  float angle=atan(p.y,p.x);
+
+  vec3 gold=vec3(0.235,0.185,0.105);       // subdued antique brass
+  vec3 goldLit=vec3(0.55,0.43,0.27);
+  vec3 blood=vec3(0.105,0.008,0.010);
+  vec3 bloodLit=vec3(0.29,0.018,0.022);
+  vec3 col=vec3(0.0);
+
+  // Near-black organic cellular field, breathing by minute spatial displacement.
+  vec2 cellP=p*17.0;
+  float warp=0.018*sin(cellP.y*0.7+t*0.16)+0.012*cos(cellP.x*0.8-t*0.13);
+  cellP+=warp+0.004*micro*sin(cellP.yx*1.7);
+  vec2 gv=fract(cellP)-0.5;
+  vec2 id=floor(cellP);
+  float nearest=2.0;
+  float second=2.0;
+  for(int y=-1;y<=1;y++){
+    for(int x=-1;x<=1;x++){
+      vec2 g=vec2(float(x),float(y));
+      vec2 o=vec2(hash21(id+g),hash21(id+g+19.7));
+      vec2 d=g+o-0.5-gv;
+      float v=length(d);
+      if(v<nearest){second=nearest;nearest=v;} else if(v<second){second=v;}
+    }
+  }
+  float cellular=1.0-smoothstep(0.025,0.052,second-nearest);
+  float cellMask=(1.0-smoothstep(0.22,0.82,r))*cellular;
+  col+=gold*cellMask*0.018*(0.65+0.35*breath);
+
+  // Peripheral obsidian falloff; deliberately gradual, never a hard tunnel mask.
+  float vignette=1.0-smoothstep(0.24,0.78,r);
+  float peripheral=exp(-pow(max(r-0.28,0.0)*3.1,2.0));
+  col*=0.30+0.70*peripheral;
+
+  // Ouroboros: a continuous, slowly orbiting tapered band with its head closing on its tail.
+  float orbit=0.105*sin(t*0.115);
+  float aa=mod(angle-orbit+TAU,TAU);
+  float headAngle=0.22+0.075*sin(t*0.19);
+  float gap=0.19+0.025*sin(t*0.13);
+  float rel=mod(aa-headAngle+TAU,TAU);
+  float ringR=0.305+0.006*sin(3.0*angle+t*0.23)+0.0025*micro;
+  float ringWidth=0.010+0.0015*breath;
+  float ringD=abs(r-ringR);
+  float inArc=1.0-smoothstep(gap*0.5,gap*0.5+0.014,min(rel,TAU-rel));
+  float ouro=1.0-smoothstep(ringWidth,ringWidth+0.0022,ringD);
+  float tailFade=smoothstep(0.0,gap, min(rel,TAU-rel));
+  float serpent=ouro*inArc*(0.58+0.42*tailFade);
+  col+=mix(gold,bloodLit,0.68)*serpent*0.52;
+  col+=mix(goldLit,bloodLit,0.55)*exp(-pow(ringD/0.019,2.0))*inArc*0.075;
+
+  // Small angular head and a narrowing tail, both embedded in the same circular flow.
+  vec2 head=rot(p, -orbit-headAngle);
+  vec2 hp=head-vec2(ringR,0.0);
+  float headShape=sdTriangle(hp,vec2(-0.020,-0.013),vec2(0.023,0.0),vec2(-0.020,0.013));
+  float headInk=lineAA(abs(headShape),0.0022)*smoothstep(0.015,0.08,rel);
+  col+=goldLit*headInk*0.30;
+
+  // Concentric rings and a fine construction circle.
+  float c1=ringLine(r,0.245,0.0012);
+  float c2=ringLine(r,0.365,0.0010);
+  float c3=ringLine(r,0.405,0.00065);
+  col+=gold*(c1*0.34+c2*0.22+c3*0.13);
+
+  // Inverted triangle: water / abyss, with open apex aligned to the central axis.
+  vec2 tp=rot(p,-0.5*PI);
+  float tri=abs(sdTriangle(tp,vec2(0.0,-0.225),vec2(-0.198,0.135),vec2(0.198,0.135)));
+  float triInk=lineAA(tri,0.00145);
+  col+=goldLit*triInk*0.34;
+  float innerTri=abs(sdTriangle(tp,vec2(0.0,-0.178),vec2(-0.155,0.105),vec2(0.155,0.105)));
+  col+=gold*lineAA(innerTri,0.0008)*0.20;
+
+  // Alchemical sulfur-like axis and symmetrical branching strokes.
+  float axis=abs(p.x);
+  float vertical=lineAA(axis,0.0008)*(1.0-smoothstep(0.40,0.47,abs(p.y)));
+  col+=gold*vertical*0.28;
+  for(int i=0;i<2;i++){
+    float s=i==0?-1.0:1.0;
+    vec2 q=rot(p,s*0.0);
+    float d=sdSegment(q,vec2(0.0,0.115),vec2(s*0.105,0.205));
+    col+=goldLit*lineAA(d,0.0011)*0.22;
+    float d2=sdSegment(q,vec2(s*0.105,0.205),vec2(s*0.165,0.205));
+    col+=gold*lineAA(d2,0.0010)*0.18;
+  }
+
+  // Central vertical pupil: fixed in position, with a quiet inner depth gradient.
+  float pupilW=0.0125;
+  float pupilH=0.052;
+  float pupilD=max(abs(p.x)-pupilW,abs(p.y)-pupilH);
+  float pupil=lineAA(pupilD,0.0011);
+  float pupilGlow=exp(-pow(abs(p.x)/0.025,2.0)-pow(abs(p.y)/0.075,4.0));
+  col+=bloodLit*pupilGlow*0.24;
+  col+=goldLit*pupil*0.72;
+  float pupilCore=1.0-smoothstep(0.003,0.008,abs(p.x))*smoothstep(0.044,0.052,abs(p.y));
+  col+=vec3(0.20,0.12,0.065)*pupilCore*0.35;
+
+  // Minimal Luciferian/alchemical sigil grammar: axial diamond and paired crescent arcs.
+  float diamond=abs(abs(p.x)+abs(p.y)*0.52-0.074);
+  col+=gold*lineAA(diamond,0.0008)*0.18;
+  float arcA=arcLine(p,0.185,PI*0.5,0.52,0.0010);
+  float arcB=arcLine(p,0.185,-PI*0.5,0.52,0.0010);
+  col+=goldLit*(arcA+arcB)*0.13;
+
+  // Micro-phase affects only spatial detail; no 5.5 Hz brightness flashing.
+  float phaseDetail=sin(angle*9.0+t*0.7+micro*0.055);
+  float fineR=0.435+0.003*phaseDetail;
+  float fine=ringLine(r,fineR,0.00055);
+  col+=gold*fine*0.10;
+
+  // Soft red undertone, restrained to the inner field.
+  col+=blood*exp(-pow(r/0.34,2.0))*0.10*(0.65+0.35*breath);
+
+  // Soft vignette and perceptual threshold.
+  col*=vignette;
+  col*=0.88+0.12*breath;
+  col=pow(max(col,vec3(0.0)),vec3(0.92));
+  outColor=vec4(col,1.0);
+}`;
+
+function compile(type, source) {
+  const shader = gl.createShader(type);
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    const message = gl.getShaderInfoLog(shader) || 'Shader compilation failed';
+    gl.deleteShader(shader);
+    throw new Error(message);
+  }
+  return shader;
+}
+
+let program;
+try {
+  const vs = compile(gl.VERTEX_SHADER, vertexSource);
+  const fs = compile(gl.FRAGMENT_SHADER, fragmentSource);
+  program = gl.createProgram();
+  gl.attachShader(program, vs);
+  gl.attachShader(program, fs);
+  gl.linkProgram(program);
+  gl.deleteShader(vs);
+  gl.deleteShader(fs);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error(gl.getProgramInfoLog(program) || 'Program link failed');
+  }
+} catch (error) {
+  entry.title = 'WebGL2: ' + error.message;
+  return;
+}
+
+const vao = gl.createVertexArray();
+gl.bindVertexArray(vao);
+const buffer = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+const position = gl.getAttribLocation(program, 'a_position');
+gl.enableVertexAttribArray(position);
+gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+
+const uResolution = gl.getUniformLocation(program, 'u_resolution');
+const uTime = gl.getUniformLocation(program, 'u_time');
+const uBreath = gl.getUniformLocation(program, 'u_breath');
+const uMicro = gl.getUniformLocation(program, 'u_micro');
+
+let started = false;
+let stopping = false;
+let raf = 0;
+let startAt = 0;
+let audioContext = null;
+let master = null;
+let fadeTimer = 0;
+let audioNodes = [];
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(1, Math.floor(innerWidth * dpr));
+  const h = Math.max(1, Math.floor(innerHeight * dpr));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w; canvas.height = h;
+    gl.viewport(0, 0, w, h);
+  }
+}
+window.addEventListener('resize', resize, {passive:true});
+window.addEventListener('orientationchange', () => setTimeout(resize, 120), {passive:true});
+resize();
+
+function render(now) {
+  if (!started) return;
+  resize();
+  const elapsed = (now - startAt) / 1000;
+  gl.useProgram(program);
+  gl.bindVertexArray(vao);
+  gl.uniform2f(uResolution, canvas.width, canvas.height);
+  gl.uniform1f(uTime, elapsed);
+  gl.uniform1f(uBreath, 0.5 + 0.5 * Math.sin((Math.PI * 2 * elapsed / 11) - Math.PI / 2));
+  gl.uniform1f(uMicro, Math.sin(Math.PI * 11 * elapsed));
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  raf = requestAnimationFrame(render);
+}
+
+function addStereoTone(leftHz, rightHz, amplitude, destination) {
+  const leftOsc = audioContext.createOscillator();
+  const rightOsc = audioContext.createOscillator();
+  const leftGain = audioContext.createGain();
+  const rightGain = audioContext.createGain();
+  const merger = audioContext.createChannelMerger(2);
+  leftOsc.type = 'sine';
+  rightOsc.type = 'sine';
+  leftOsc.frequency.value = leftHz;
+  rightOsc.frequency.value = rightHz;
+  leftGain.gain.value = amplitude;
+  rightGain.gain.value = amplitude;
+  leftOsc.connect(leftGain);
+  rightOsc.connect(rightGain);
+  leftGain.connect(merger, 0, 0);
+  rightGain.connect(merger, 0, 1);
+  merger.connect(destination);
+  leftOsc.start();
+  rightOsc.start();
+  audioNodes.push(leftOsc, rightOsc, leftGain, rightGain, merger);
+}
+
+async function startAudio() {
+  const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+  if (!AudioContextClass) return;
+  audioContext = new AudioContextClass();
+  await audioContext.resume();
+  master = audioContext.createGain();
+  master.gain.setValueAtTime(0.0001, audioContext.currentTime);
+  master.connect(audioContext.destination);
+
+  // Each pair differs by exactly 5.5 Hz between stereo channels.
+  addStereoTone(110.0, 115.5, 0.11, master);
+  addStereoTone(55.0, 60.5, 0.045, master);
+  addStereoTone(165.0, 170.5, 0.025, master);
+
+  const now = audioContext.currentTime;
+  master.gain.setValueAtTime(0.0001, now);
+  master.gain.exponentialRampToValueAtTime(0.16, now + 5.0);
+
+  // Gentle 11-second level breathing, never hard-gated.
+  const lfo = audioContext.createOscillator();
+  const lfoGain = audioContext.createGain();
+  lfo.frequency.value = 1 / 11;
+  lfoGain.gain.value = 0.025;
+  lfo.connect(lfoGain);
+  lfoGain.connect(master.gain);
+  lfo.start();
+  audioNodes.push(lfo, lfoGain);
+}
+
+async function enter() {
+  if (started || stopping) return;
+  started = true;
+  entry.hidden = true;
+  startAt = performance.now();
+  try {
+    const root = document.documentElement;
+    if (root.requestFullscreen) {
+      const result = root.requestFullscreen({navigationUI:'hide'});
+      if (result && typeof result.catch === 'function') result.catch(() => {});
+    }
+  } catch (_) {}
+  try { await startAudio(); } catch (_) { /* Visual mode remains available if audio is blocked. */ }
+  if (started) raf = requestAnimationFrame(render);
+}
+
+function stop() {
+  if (!started || stopping) return;
+  stopping = true;
+  cancelAnimationFrame(raf);
+  const finish = () => {
+    audioNodes.forEach(node => {
+      try { if (node.stop) node.stop(); } catch (_) {}
+      try { node.disconnect(); } catch (_) {}
+    });
+    audioNodes = [];
+    if (audioContext) {
+      const ctx = audioContext;
+      audioContext = null;
+      master = null;
+      ctx.close().catch(() => {});
+    }
+    started = false;
+    stopping = false;
+    entry.hidden = false;
+    gl.clearColor(0,0,0,1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    if (document.fullscreenElement && document.exitFullscreen) {
+      try { document.exitFullscreen().catch(() => {}); } catch (_) {}
+    }
+  };
+  if (audioContext && master) {
+    const now = audioContext.currentTime;
+    try {
+      master.gain.cancelScheduledValues(now);
+      master.gain.setValueAtTime(Math.max(master.gain.value, 0.0001), now);
+      master.gain.exponentialRampToValueAtTime(0.0001, now + 3.0);
+    } catch (_) {}
+    fadeTimer = window.setTimeout(finish, 3050);
+  } else {
+    fadeTimer = window.setTimeout(finish, 300);
+  }
+}
+
+entry.addEventListener('click', enter);
+canvas.addEventListener('click', () => { if (started) stop(); });
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && started) {
+    event.preventDefault();
+    stop();
+  }
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && audioContext && audioContext.state === 'running') {
+    audioContext.suspend().catch(() => {});
+  } else if (!document.hidden && started && audioContext && audioContext.state === 'suspended' && !stopping) {
+    audioContext.resume().catch(() => {});
+  }
+});
 })();
-</script></body></html>
+</script>
+</body>
+</html>
