@@ -3,41 +3,56 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#000000">
-<title>PORTA ABYSSI — Obsidian · 33 min</title>
+<title>PORTA ABYSSI — Obsidian OLED</title>
 <style>
 :root{color-scheme:dark;background:#000}
 *{box-sizing:border-box}
-html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000}
-body{position:fixed;inset:0;touch-action:manipulation;-webkit-user-select:none;user-select:none;cursor:default}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000}
+body{position:fixed;inset:0;touch-action:none;-webkit-user-select:none;user-select:none;cursor:default}
 body.active{cursor:none}
-#scene{position:fixed;inset:0;width:100%;height:100%;display:block;background:#000;cursor:none}
-#entry{position:fixed;inset:0;display:grid;place-items:center;border:0;padding:0;margin:0;background:transparent;color:#8c734b;cursor:pointer;-webkit-tap-highlight-color:transparent}
-#entry span{display:block;width:6px;height:6px;border-radius:50%;background:#8c734b;box-shadow:0 0 10px rgba(140,115,75,.22);opacity:.72}
-#entry:active span{opacity:1;transform:scale(1.25)}
+#scene{position:fixed;inset:0;width:100%;height:100%;display:block;background:#000}
+#entry{
+  position:fixed;inset:0;display:grid;place-items:center;
+  border:0;padding:0;margin:0;background:#000;color:#8c734b;
+  cursor:pointer;-webkit-tap-highlight-color:transparent;z-index:10;
+}
+#entry span{
+  display:block;width:16px;height:16px;border-radius:50%;
+  background:#b89758;box-shadow:0 0 28px rgba(184,151,88,0.75);
+  transition:transform 0.5s ease, opacity 0.5s ease;
+}
+#entry:active span{transform:scale(1.6);opacity:1}
 #entry[hidden]{display:none}
 </style>
 </head>
 <body>
-<canvas id="scene" aria-label="PORTA ABYSSI"></canvas>
-<button id="entry" type="button" aria-label="Начать"><span></span></button>
+<canvas id="scene"></canvas>
+<button id="entry" type="button" aria-label="Активировать"><span></span></button>
+
 <script>
 (()=> {
 'use strict';
 
-const canvas=document.getElementById('scene');
-const entry=document.getElementById('entry');
-const gl=canvas.getContext('webgl2',{
-  alpha:false,antialias:true,depth:false,stencil:false,
-  powerPreference:'high-performance',preserveDrawingBuffer:false
+const canvas = document.getElementById('scene');
+const entry = document.getElementById('entry');
+const gl = canvas.getContext('webgl2', {
+  alpha:false, antialias:true, depth:false, stencil:false,
+  powerPreference:'high-performance', preserveDrawingBuffer:false
 });
-if(!gl){entry.title='Для запуска требуется браузер с поддержкой WebGL2.';return;}
 
-const vertexSource=`#version 300 es
+if(!gl){
+  alert('Требуется браузер с поддержкой WebGL2 (iOS 15+ / Chrome / Safari).');
+  return;
+}
+
+const vertexSource = `#version 300 es
 in vec2 a_position;
-void main(){gl_Position=vec4(a_position,0.0,1.0);}`;
+void main(){ gl_Position = vec4(a_position, 0.0, 1.0); }`;
 
-const fragmentSource=`#version 300 es
+const fragmentSource = `#version 300 es
 precision highp float;
 out vec4 outColor;
 uniform vec2 u_resolution;
@@ -47,186 +62,171 @@ uniform float u_time;
 #define TAU 6.283185307179586
 
 float hash21(vec2 p){
-  p=fract(p*vec2(123.34,456.21));
-  p+=dot(p,p+45.32);
-  return fract(p.x*p.y);
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
 }
-float sdSegment(vec2 p,vec2 a,vec2 b){
-  vec2 pa=p-a,ba=b-a;
-  float h=clamp(dot(pa,ba)/max(dot(ba,ba),1e-6),0.0,1.0);
-  return length(pa-ba*h);
+
+vec2 rotate2(vec2 p, float a){
+  float c = cos(a), s = sin(a);
+  return mat2(c, -s, s, c) * p;
 }
-float sdTriangle(vec2 p,vec2 a,vec2 b,vec2 c){
-  float d=min(sdSegment(p,a,b),min(sdSegment(p,b,c),sdSegment(p,c,a)));
-  float s=sign((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x));
-  float e1=(b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x);
-  float e2=(c.x-b.x)*(p.y-b.y)-(c.y-b.y)*(p.x-b.x);
-  float e3=(a.x-c.x)*(p.y-c.y)-(a.y-c.y)*(p.x-c.x);
-  bool inside=(e1*s>=0.0)&&(e2*s>=0.0)&&(e3*s>=0.0);
-  return inside?-d:d;
+
+float sdSegment(vec2 p, vec2 a, vec2 b){
+  vec2 pa = p - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+  return length(pa - ba * h);
 }
-float sdVesica(vec2 p,float r,float d){
-  p=abs(p);
-  float b=sqrt(max(r*r-d*d,0.0));
-  return ((p.y-b)*d>p.x*b)?length(p-vec2(0.0,b)):length(p-vec2(-d,0.0))-r;
+
+float sdTriangle(vec2 p, vec2 a, vec2 b, vec2 c){
+  float d = min(sdSegment(p, a, b), min(sdSegment(p, b, c), sdSegment(p, c, a)));
+  float s = sign((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+  float e1 = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+  float e2 = (c.x - b.x) * (p.y - b.y) - (c.y - b.y) * (p.x - b.x);
+  float e3 = (a.x - c.x) * (p.y - c.y) - (a.y - c.y) * (p.x - c.x);
+  bool inside = (e1 * s >= 0.0) && (e2 * s >= 0.0) && (e3 * s >= 0.0);
+  return inside ? -d : d;
 }
-float lineAA(float d,float w){
-  return 1.0-smoothstep(w,w+1.35/u_resolution.y,d);
+
+float sdVesica(vec2 p, float r, float d){
+  p = abs(p);
+  float b = sqrt(max(r * r - d * d, 0.0));
+  return ((p.y - b) * d > p.x * b) ? length(p - vec2(0.0, b)) : length(p - vec2(-d, 0.0)) - r;
 }
-float ringLine(float d,float radius,float width){
-  return 1.0-smoothstep(width,width+1.35/u_resolution.y,abs(d-radius));
-}
-vec2 rotate2(vec2 p,float a){
-  float c=cos(a),s=sin(a);
-  return mat2(c,-s,s,c)*p;
-}
-float arcLine(vec2 p,float radius,float center,float halfSpan,float width){
-  float a=atan(p.y,p.x)-center;
-  a=mod(a+PI,TAU)-PI;
-  float da=max(abs(a)-halfSpan,0.0)*radius;
-  float dr=abs(length(p)-radius);
-  float d=length(vec2(dr,da));
-  return 1.0-smoothstep(width,width+1.4/u_resolution.y,d);
-}
+
 void main(){
-  vec2 uv=(gl_FragCoord.xy-0.5*u_resolution)/u_resolution.y;
-  float t=u_time;
-  float breath=0.5+0.5*sin(TAU*t/11.0-PI*0.5);
-  float micro=sin(TAU*5.5*t);
-  float scale=1.0+0.022*(breath-0.5)*2.0;
-  vec2 p=uv/scale;
-  float r=length(p);
-  float angle=atan(p.y,p.x);
+  float minRes = min(u_resolution.x, u_resolution.y);
+  vec2 uv = (gl_FragCoord.xy - 0.5 * u_resolution) / minRes;
+  float aa = 1.6 / minRes;
 
-  vec3 gold=vec3(0.46,0.36,0.21);
-  vec3 goldLit=vec3(0.85,0.68,0.42);
-  vec3 blood=vec3(0.24,0.015,0.02);
-  vec3 bloodLit=vec3(0.58,0.035,0.045);
-  vec3 col=vec3(0.0);
+  float t = u_time;
+  float breath = 0.5 + 0.5 * sin(TAU * t / 11.0 - PI * 0.5);
+  float micro = sin(TAU * 5.5 * t);
 
-  // Layer 1: slowly breathing Voronoi scale field.
-  vec2 cellP=p*16.0;
-  float breathWarp=0.012*sin(cellP.y*0.62+t*TAU/11.0);
-  cellP+=vec2(breathWarp,-breathWarp*0.7);
-  cellP+=0.0025*micro*sin(cellP.yx*1.35);
-  vec2 cell=floor(cellP),local=fract(cellP);
-  float nearest=10.0,second=10.0;
-  for(int y=-1;y<=1;y++){
-    for(int x=-1;x<=1;x++){
-      vec2 g=vec2(float(x),float(y));
-      vec2 seed=vec2(hash21(cell+g),hash21(cell+g+vec2(17.2,9.3)));
-      vec2 delta=g+seed-0.5-local;
-      float dist=length(delta);
-      if(dist<nearest){second=nearest;nearest=dist;}
-      else if(dist<second){second=dist;}
+  float scale = 1.0 + 0.025 * (breath - 0.5) * 2.0;
+  vec2 p = uv / scale;
+  float r = length(p);
+  float angle = atan(p.y, p.x);
+
+  vec3 gold = vec3(0.58, 0.45, 0.25);
+  vec3 goldLit = vec3(0.98, 0.80, 0.48);
+  vec3 blood = vec3(0.32, 0.015, 0.02);
+  vec3 bloodLit = vec3(0.75, 0.04, 0.05);
+  vec3 col = vec3(0.0);
+
+  // Layer 1: Voronoi organic scale texture
+  vec2 cellP = p * 14.0;
+  float breathWarp = 0.016 * sin(cellP.y * 0.65 + t * TAU / 11.0);
+  cellP += vec2(breathWarp, -breathWarp * 0.7) + 0.003 * micro * sin(cellP.yx * 1.4);
+  vec2 cell = floor(cellP), local = fract(cellP);
+  float nearest = 10.0, second = 10.0;
+  for(int y = -1; y <= 1; y++){
+    for(int x = -1; x <= 1; x++){
+      vec2 g = vec2(float(x), float(y));
+      vec2 seed = vec2(hash21(cell + g), hash21(cell + g + vec2(17.2, 9.3)));
+      vec2 delta = g + seed - 0.5 - local;
+      float dist = length(delta);
+      if(dist < nearest){ second = nearest; nearest = dist; }
+      else if(dist < second){ second = dist; }
     }
   }
-  float voronoiEdge=1.0-smoothstep(0.018,0.045,second-nearest);
-  float scaleMask=1.0-smoothstep(0.20,0.70,r);
-  col+=gold*voronoiEdge*scaleMask*0.028;
+  float voronoiEdge = 1.0 - smoothstep(0.022, 0.055, second - nearest);
+  float scaleMask = 1.0 - smoothstep(0.22, 0.65, r);
+  col += gold * voronoiEdge * scaleMask * 0.095;
 
-  // Layer 2: logarithmic inward-moving fine rings, very low contrast.
-  float logPhase=fract(log(max(r,0.001))*1.6+t*0.055);
-  float logRings=1.0-smoothstep(0.012,0.035,abs(logPhase-0.5));
-  col+=gold*logRings*(1.0-smoothstep(0.18,0.72,r))*0.105;
+  // Layer 2: Logarithmic inward drift (anti-Troxler adaptation)
+  float logPhase = fract(log(max(r, 0.001)) * 1.5 + t * 0.06);
+  float logRings = 1.0 - smoothstep(0.015, 0.042, abs(logPhase - 0.5));
+  col += mix(bloodLit, gold, 0.4) * logRings * (1.0 - smoothstep(0.15, 0.55, r)) * 0.24;
 
-  // Layer 3: continuous ouroboros. Head and tapered tail share one closed orbit.
-  float orbit=t*0.055;
-  float ringR=0.315+0.0025*micro*sin(angle*7.0+t*0.21);
-  float radial=abs(r-ringR);
-  float bodyWidth=0.0085+0.0007*sin(angle*3.0+orbit);
-  float body=1.0-smoothstep(bodyWidth,bodyWidth+0.0020,radial);
-  float rel=mod(angle-orbit+TAU,TAU);
-  float headAngle=0.12+0.035*sin(t*0.17);
-  float headDist=abs(mod(rel-headAngle+PI,TAU)-PI);
-  float headMask=1.0-smoothstep(0.065,0.095,headDist);
-  float tailMask=smoothstep(0.0,0.34,headDist);
-  float serpent=body*(0.62+0.38*tailMask);
-  serpent*=1.0-0.92*headMask;
-  col+=mix(gold,bloodLit,0.22)*serpent*0.52;
-  col+=goldLit*exp(-pow(radial/0.021,2.0))*0.055;
+  // Layer 3: Continuous Ouroboros fitted to portrait width
+  float orbit = t * 0.065;
+  float ringR = 0.345 + 0.003 * micro * sin(angle * 7.0 + t * 0.25);
+  float radial = abs(r - ringR);
+  float bodyWidth = 0.011 + 0.001 * sin(angle * 3.0 + orbit);
+  float body = 1.0 - smoothstep(bodyWidth, bodyWidth + aa * 1.5, radial);
+  float rel = mod(angle - orbit + TAU, TAU);
+  float headAngle = 0.14 + 0.04 * sin(t * 0.18);
+  float headDist = abs(mod(rel - headAngle + PI, TAU) - PI);
+  float headMask = 1.0 - smoothstep(0.075, 0.11, headDist);
+  float tailMask = smoothstep(0.0, 0.38, headDist);
+  float serpent = body * (0.65 + 0.35 * tailMask) * (1.0 - 0.92 * headMask);
 
-  // Sharp triangular head, tangent to the circular body.
-  vec2 hp=rotate2(p,-orbit-headAngle);
-  vec2 headLocal=hp-vec2(ringR,0.0);
-  float headSDF=sdTriangle(headLocal,vec2(-0.027,-0.012),vec2(0.025,0.0),vec2(-0.027,0.012));
-  float headInk=lineAA(abs(headSDF),0.0016)*headMask;
-  col+=goldLit*headInk*0.48;
+  col += mix(gold, bloodLit, 0.45) * serpent * 0.88;
+  col += bloodLit * exp(-pow(radial / 0.025, 2.0)) * 0.18;
 
-  // A fine tapered tail that visually closes toward the head.
-  vec2 tailP=rotate2(p,-orbit-(headAngle+TAU-0.22));
-  float tailD=sdTriangle(tailP-vec2(ringR,0.0),
-    vec2(-0.025,-0.006),vec2(0.024,0.0),vec2(-0.025,0.006));
-  col+=gold*lineAA(abs(tailD),0.0012)*0.20;
+  vec2 hp = rotate2(p, -orbit - headAngle);
+  float headSDF = sdTriangle(hp - vec2(ringR, 0.0), vec2(-0.032, -0.015), vec2(0.030, 0.0), vec2(-0.032, 0.015));
+  col += goldLit * (1.0 - smoothstep(0.0022, 0.0022 + aa, abs(headSDF))) * headMask * 0.88;
 
-  // Layer 4: astrolabe circles and 36 calibrated marks.
-  col+=gold*ringLine(r,0.245,0.00105)*0.34;
-  col+=gold*ringLine(r,0.365,0.0009)*0.25;
-  col+=gold*ringLine(r,0.405,0.0007)*0.18;
-  for(int i=0;i<36;i++){
-    float a=TAU*float(i)/36.0;
-    vec2 dir=vec2(cos(a),sin(a));
-    float inner=0.374;
-    float outer=(i%3==0)?0.393:0.384;
-    float tick=sdSegment(p,dir*inner,dir*outer);
-    col+=goldLit*lineAA(tick,0.00075)*(i%3==0?0.34:0.17);
+  vec2 tailP = rotate2(p, -orbit - (headAngle + TAU - 0.24));
+  float tailD = sdTriangle(tailP - vec2(ringR, 0.0), vec2(-0.028, -0.008), vec2(0.026, 0.0), vec2(-0.028, 0.008));
+  col += gold * (1.0 - smoothstep(0.0018, 0.0018 + aa, abs(tailD))) * 0.48;
+
+  // Layer 4: Astrolabe circles and 36 marks
+  col += gold * (1.0 - smoothstep(0.0018, 0.0018 + aa, abs(r - 0.265))) * 0.65;
+  col += gold * (1.0 - smoothstep(0.0015, 0.0015 + aa, abs(r - 0.398))) * 0.50;
+  col += gold * (1.0 - smoothstep(0.0012, 0.0012 + aa, abs(r - 0.438))) * 0.38;
+
+  for(int i = 0; i < 36; i++){
+    float a = TAU * float(i) / 36.0 - t * 0.015;
+    vec2 dir = vec2(cos(a), sin(a));
+    float inner = 0.406;
+    float outer = (i % 3 == 0) ? 0.428 : 0.418;
+    float tick = sdSegment(p, dir * inner, dir * outer);
+    col += goldLit * (1.0 - smoothstep(0.0013, 0.0013 + aa, tick)) * (i % 3 == 0 ? 0.58 : 0.32);
   }
 
-  // Inverted water/abyss triangle, strict axial symmetry.
-  vec2 triP=rotate2(p,-PI*0.5);
-  float triangle=abs(sdTriangle(triP,vec2(0.0,-0.225),vec2(-0.198,0.135),vec2(0.198,0.135)));
-  col+=goldLit*lineAA(triangle,0.00115)*0.42;
-  float innerTriangle=abs(sdTriangle(triP,vec2(0.0,-0.185),vec2(-0.160,0.110),vec2(0.160,0.110)));
-  col+=gold*lineAA(innerTriangle,0.0008)*0.20;
+  // Layer 5: Inverted triangle of the Abyss
+  vec2 triP = rotate2(p, -PI * 0.5);
+  float triangle = abs(sdTriangle(triP, vec2(0.0, -0.245), vec2(-0.215, 0.148), vec2(0.215, 0.148)));
+  col += goldLit * (1.0 - smoothstep(0.0020, 0.0020 + aa, triangle)) * 0.75;
 
-  // Sulfur axis, rhombus and mirrored sigil vectors.
-  float axisLine=lineAA(abs(p.x),0.00075)*(1.0-smoothstep(0.39,0.44,abs(p.y)));
-  col+=gold*axisLine*0.25;
-  float diamond=abs(abs(p.x)+abs(p.y)*0.52-0.074);
-  col+=goldLit*lineAA(diamond,0.00085)*0.19;
-  for(int side=-1;side<=1;side+=2){
-    float s=float(side);
-    float v1=sdSegment(p,vec2(0.0,0.115),vec2(s*0.105,0.205));
-    float v2=sdSegment(p,vec2(s*0.105,0.205),vec2(s*0.165,0.205));
-    float v3=sdSegment(p,vec2(s*0.105,0.205),vec2(s*0.145,0.255));
-    col+=goldLit*lineAA(v1,0.0010)*0.25;
-    col+=gold*lineAA(v2,0.0009)*0.20;
-    col+=gold*lineAA(v3,0.0009)*0.16;
+  float innerTriangle = abs(sdTriangle(triP, vec2(0.0, -0.200), vec2(-0.172, 0.118), vec2(0.172, 0.118)));
+  col += gold * (1.0 - smoothstep(0.0014, 0.0014 + aa, innerTriangle)) * 0.45;
+
+  // Layer 6: Alchemical axis and Luciferian sigil vectors
+  float axisLine = (1.0 - smoothstep(0.0014, 0.0014 + aa, abs(p.x))) * (1.0 - smoothstep(0.42, 0.47, abs(p.y)));
+  col += gold * axisLine * 0.50;
+
+  float diamond = abs(abs(p.x) + abs(p.y) * 0.52 - 0.082);
+  col += goldLit * (1.0 - smoothstep(0.0015, 0.0015 + aa, diamond)) * 0.45;
+
+  for(int side = -1; side <= 1; side += 2){
+    float s = float(side);
+    float v1 = sdSegment(p, vec2(0.0, 0.125), vec2(s * 0.115, 0.222));
+    float v2 = sdSegment(p, vec2(s * 0.115, 0.222), vec2(s * 0.180, 0.222));
+    float v3 = sdSegment(p, vec2(s * 0.115, 0.222), vec2(s * 0.158, 0.275));
+    col += goldLit * (1.0 - smoothstep(0.0017, 0.0017 + aa, v1)) * 0.55;
+    col += gold * (1.0 - smoothstep(0.0015, 0.0015 + aa, v2)) * 0.45;
+    col += gold * (1.0 - smoothstep(0.0015, 0.0015 + aa, v3)) * 0.38;
   }
-  col+=gold*arcLine(p,0.185,PI*0.5,0.53,0.0010)*0.16;
-  col+=gold*arcLine(p,0.185,-PI*0.5,0.53,0.0010)*0.16;
 
-  // Central Vesica Piscis pupil. Black interior masks all underlying geometry.
-  float pupilD=0.063+0.003*(1.0-breath);
-  float pupilSDF=sdVesica(p,0.078,pupilD);
-  float pupilAA=1.0-smoothstep(-0.0010,0.0010,pupilSDF);
-  float insidePupil=1.0-smoothstep(-0.0012,0.0012,pupilSDF);
-  float pupilAura=exp(-pow(max(pupilSDF,0.0)/0.027,2.0));
-  col+=bloodLit*pupilAura*0.27;
-  float pupilEdge=1.0-smoothstep(0.0005,0.0022,abs(pupilSDF));
-  col+=goldLit*pupilEdge*0.78;
-  col=mix(col,vec3(0.0),insidePupil);
+  // Layer 7: Central anchor - Vesica Piscis predator pupil
+  float pupilD = 0.068 + 0.004 * (1.0 - breath);
+  float pupilSDF = sdVesica(p, 0.085, pupilD);
+  float insidePupil = 1.0 - smoothstep(-0.0015, 0.0015, pupilSDF);
+  float pupilAura = exp(-pow(max(pupilSDF, 0.0) / 0.032, 2.0));
+  col += bloodLit * pupilAura * 0.58;
 
-  // Soft red central undertone; it remains behind the opaque black pupil.
-  col+=blood*exp(-pow(r/0.34,2.0))*0.075;
+  float pupilEdge = 1.0 - smoothstep(0.0008, 0.0028 + aa, abs(pupilSDF));
+  col += goldLit * pupilEdge * 1.0;
+  col = mix(col, vec3(0.0), insidePupil);
 
-  // Required optical falloff.
-  float vignette=1.0-smoothstep(0.28,0.86,r);
-  float peripheral=exp(-pow(max(r-0.25,0.0)*2.6,2.0));
-  col*=vignette*peripheral;
-  col*=0.91+0.09*breath;
-
-  // Spatial micro modulation only; no high-frequency luminance flicker.
-  col=pow(max(col,vec3(0.0)),vec3(0.94));
-  outColor=vec4(col,1.0);
+  // Soft obsidian vignette
+  float vignette = 1.0 - smoothstep(0.36, 0.76, r);
+  col *= vignette;
+  col *= 0.88 + 0.12 * breath;
+  col = pow(max(col, vec3(0.0)), vec3(0.90));
+  outColor = vec4(col, 1.0);
 }`;
 
-function compileShader(type,source){
-  const shader=gl.createShader(type);
-  gl.shaderSource(shader,source);
+function compileShader(type, source){
+  const shader = gl.createShader(type);
+  gl.shaderSource(shader, source);
   gl.compileShader(shader);
-  if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)){
-    const info=gl.getShaderInfoLog(shader)||'Shader compilation error';
+  if(!gl.getShaderParameter(shader, gl.COMPILE_STATUS)){
+    const info = gl.getShaderInfoLog(shader) || 'Shader error';
     gl.deleteShader(shader);
     throw new Error(info);
   }
@@ -235,233 +235,245 @@ function compileShader(type,source){
 
 let program;
 try{
-  const vs=compileShader(gl.VERTEX_SHADER,vertexSource);
-  const fs=compileShader(gl.FRAGMENT_SHADER,fragmentSource);
-  program=gl.createProgram();
-  gl.attachShader(program,vs);
-  gl.attachShader(program,fs);
+  const vs = compileShader(gl.VERTEX_SHADER, vertexSource);
+  const fs = compileShader(gl.FRAGMENT_SHADER, fragmentSource);
+  program = gl.createProgram();
+  gl.attachShader(program, vs);
+  gl.attachShader(program, fs);
   gl.linkProgram(program);
   gl.deleteShader(vs);
   gl.deleteShader(fs);
-  if(!gl.getProgramParameter(program,gl.LINK_STATUS)){
-    throw new Error(gl.getProgramInfoLog(program)||'Program link error');
-  }
 }catch(error){
-  entry.title='Ошибка WebGL2: '+error.message;
+  alert('WebGL2 Error: ' + error.message);
   return;
 }
 
-const vao=gl.createVertexArray();
+const vao = gl.createVertexArray();
 gl.bindVertexArray(vao);
-const buffer=gl.createBuffer();
-gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
-gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
-const position=gl.getAttribLocation(program,'a_position');
+const buffer = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+const position = gl.getAttribLocation(program, 'a_position');
 gl.enableVertexAttribArray(position);
-gl.vertexAttribPointer(position,2,gl.FLOAT,false,0,0);
+gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
 
-const uResolution=gl.getUniformLocation(program,'u_resolution');
-const uTime=gl.getUniformLocation(program,'u_time');
+const uResolution = gl.getUniformLocation(program, 'u_resolution');
+const uTime = gl.getUniformLocation(program, 'u_time');
 
-let active=false;
-let stopping=false;
-let animationFrame=0;
-let startTime=0;
-let audioContext=null;
-let masterGain=null;
-let breathGain=null;
-let audioNodes=[];
-let stopTimer=0;
-const SESSION_DURATION_MS=33*60*1000;
-let sessionTimer=0;
+let active = false;
+let stopping = false;
+let animationFrame = 0;
+let startTime = 0;
+let audioContext = null;
+let masterGain = null;
+let breathGain = null;
+let audioNodes = [];
+let wakeLock = null;
 
-function resize(){
-  const dpr=Math.min(window.devicePixelRatio||1,2);
-  const width=Math.max(1,Math.floor(innerWidth*dpr));
-  const height=Math.max(1,Math.floor(innerHeight*dpr));
-  if(canvas.width!==width||canvas.height!==height){
-    canvas.width=width;
-    canvas.height=height;
-    gl.viewport(0,0,width,height);
+async function requestWakeLock(){
+  try{
+    if('wakeLock' in navigator){
+      wakeLock = await navigator.wakeLock.request('screen');
+    }
+  }catch(_){}
+}
+
+function releaseWakeLock(){
+  if(wakeLock){
+    try{ wakeLock.release(); }catch(_){}
+    wakeLock = null;
   }
 }
-window.addEventListener('resize',resize,{passive:true});
-window.addEventListener('orientationchange',()=>window.setTimeout(resize,150),{passive:true});
+
+function resize(){
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const width = Math.max(1, Math.floor(innerWidth * dpr));
+  const height = Math.max(1, Math.floor(innerHeight * dpr));
+  if(canvas.width !== width || canvas.height !== height){
+    canvas.width = width;
+    canvas.height = height;
+    gl.viewport(0, 0, width, height);
+  }
+}
+window.addEventListener('resize', resize, {passive:true});
+window.addEventListener('orientationchange', () => setTimeout(resize, 150), {passive:true});
 resize();
 
 function draw(now){
-  if(!active)return;
+  if(!active) return;
   resize();
-  const t=(now-startTime)/1000;
+  const t = (now - startTime) / 1000;
   gl.useProgram(program);
   gl.bindVertexArray(vao);
-  gl.uniform2f(uResolution,canvas.width,canvas.height);
-  gl.uniform1f(uTime,t);
-  gl.drawArrays(gl.TRIANGLES,0,3);
-  animationFrame=requestAnimationFrame(draw);
+  gl.uniform2f(uResolution, canvas.width, canvas.height);
+  gl.uniform1f(uTime, t);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  animationFrame = requestAnimationFrame(draw);
 }
 
-function makeStereoCarrier(leftHz,rightHz,amplitude,destination){
-  const merger=audioContext.createChannelMerger(2);
-  const left=audioContext.createOscillator();
-  const right=audioContext.createOscillator();
-  const leftGain=audioContext.createGain();
-  const rightGain=audioContext.createGain();
-  left.type='sine';
-  right.type='sine';
-  left.frequency.value=leftHz;
-  right.frequency.value=rightHz;
-  leftGain.gain.value=amplitude;
-  rightGain.gain.value=amplitude;
+function makeStereoCarrier(leftHz, rightHz, amplitude, destination){
+  const merger = audioContext.createChannelMerger(2);
+  const left = audioContext.createOscillator();
+  const right = audioContext.createOscillator();
+  const leftGain = audioContext.createGain();
+  const rightGain = audioContext.createGain();
+
+  left.type = 'sine';
+  right.type = 'sine';
+  left.frequency.value = leftHz;
+  right.frequency.value = rightHz;
+
+  leftGain.gain.value = amplitude;
+  rightGain.gain.value = amplitude;
+
   left.connect(leftGain);
   right.connect(rightGain);
-  leftGain.connect(merger,0,0);
-  rightGain.connect(merger,0,1);
+  leftGain.connect(merger, 0, 0);
+  rightGain.connect(merger, 0, 1);
   merger.connect(destination);
+
   left.start();
   right.start();
-  audioNodes.push(left,right,leftGain,rightGain,merger);
+  audioNodes.push(left, right, leftGain, rightGain, merger);
 }
 
 async function startAudio(){
-  const AudioContextCtor=window.AudioContext||window.webkitAudioContext;
-  if(!AudioContextCtor)return;
-  audioContext=new AudioContextCtor();
-  await audioContext.resume();
+  const AudioContextCtor = window.AudioContext || window.webkitAudioContext;
+  if(!AudioContextCtor) return;
 
-  // Master is exclusively responsible for the 5 s start / 3 s stop envelope.
-  masterGain=audioContext.createGain();
-  masterGain.gain.setValueAtTime(0.0001,audioContext.currentTime);
+  audioContext = new AudioContextCtor();
+  if(audioContext.state === 'suspended'){
+    await audioContext.resume();
+  }
+
+  masterGain = audioContext.createGain();
+  masterGain.gain.setValueAtTime(0.001, audioContext.currentTime);
   masterGain.connect(audioContext.destination);
 
-  // Breath gain owns the independent 11 s amplitude modulation.
-  breathGain=audioContext.createGain();
-  breathGain.gain.setValueAtTime(0.72,audioContext.currentTime);
+  breathGain = audioContext.createGain();
+  breathGain.gain.setValueAtTime(0.85, audioContext.currentTime);
   breathGain.connect(masterGain);
 
-  // Pure mono sub-bass, binaural stereo carrier, and a quiet mono fifth harmonic.
-  const sub=audioContext.createOscillator();
-  const subGain=audioContext.createGain();
-  sub.type='sine';
-  sub.frequency.value=55.0;
-  subGain.gain.value=0.055;
+  // Calibrated amplitudes for mobile headphones
+  const sub = audioContext.createOscillator();
+  const subGain = audioContext.createGain();
+  sub.type = 'sine';
+  sub.frequency.value = 55.0;
+  subGain.gain.value = 0.38;
   sub.connect(subGain);
   subGain.connect(breathGain);
   sub.start();
-  audioNodes.push(sub,subGain);
+  audioNodes.push(sub, subGain);
 
-  makeStereoCarrier(110.0,115.5,0.075,breathGain);
+  // 110 Hz / 115.5 Hz pure binaural theta shift (5.5 Hz)
+  makeStereoCarrier(110.0, 115.5, 0.30, breathGain);
 
-  const overtone=audioContext.createOscillator();
-  const overtoneGain=audioContext.createGain();
-  overtone.type='sine';
-  overtone.frequency.value=165.0;
-  overtoneGain.gain.value=0.018;
+  // 165 Hz harmonic overtone
+  const overtone = audioContext.createOscillator();
+  const overtoneGain = audioContext.createGain();
+  overtone.type = 'sine';
+  overtone.frequency.value = 165.0;
+  overtoneGain.gain.value = 0.12;
   overtone.connect(overtoneGain);
   overtoneGain.connect(breathGain);
   overtone.start();
-  audioNodes.push(overtone,overtoneGain);
+  audioNodes.push(overtone, overtoneGain);
 
-  const lfo=audioContext.createOscillator();
-  const lfoDepth=audioContext.createGain();
-  lfo.type='sine';
-  lfo.frequency.value=1.0/11.0;
-  lfoDepth.gain.value=0.20;
+  // 11-second breath LFO
+  const lfo = audioContext.createOscillator();
+  const lfoDepth = audioContext.createGain();
+  lfo.type = 'sine';
+  lfo.frequency.value = 1.0 / 11.0;
+  lfoDepth.gain.value = 0.14;
   lfo.connect(lfoDepth);
   lfoDepth.connect(breathGain.gain);
   lfo.start();
-  audioNodes.push(lfo,lfoDepth);
+  audioNodes.push(lfo, lfoDepth);
 
-  const now=audioContext.currentTime;
-  masterGain.gain.cancelScheduledValues(now);
-  masterGain.gain.setValueAtTime(0.0001,now);
-  masterGain.gain.exponentialRampToValueAtTime(0.42,now+5.0);
+  const now = audioContext.currentTime;
+  masterGain.gain.setValueAtTime(0.001, now);
+  masterGain.gain.exponentialRampToValueAtTime(0.78, now + 4.0);
 }
 
 async function enter(){
-  if(active||stopping)return;
-  active=true;
+  if(active || stopping) return;
+  active = true;
   document.body.classList.add('active');
-  entry.hidden=true;
-  startTime=performance.now();
-  // Автоматическое завершение так, чтобы трёхсекундное затухание
-  // закончилось ровно к отметке 33:00 от запуска.
-  sessionTimer=window.setTimeout(stop,SESSION_DURATION_MS-3050);
+  entry.hidden = true;
+  startTime = performance.now();
+  window.scrollTo(0, 1);
 
+  await requestWakeLock();
   try{
-    const fsPromise=document.documentElement.requestFullscreen?
-      document.documentElement.requestFullscreen({navigationUI:'hide'}):Promise.resolve();
-    if(fsPromise&&typeof fsPromise.catch==='function')fsPromise.catch(()=>{});
+    if(document.documentElement.requestFullscreen){
+      document.documentElement.requestFullscreen().catch(()=>{});
+    }
   }catch(_){}
 
-  animationFrame=requestAnimationFrame(draw);
+  animationFrame = requestAnimationFrame(draw);
   try{
     await startAudio();
-  }catch(_){
-    // Graphics continue if audio is unavailable or blocked by the browser.
+  }catch(e){
+    console.warn('Audio init failed:', e);
   }
 }
 
 function finishStop(){
-  if(sessionTimer){window.clearTimeout(sessionTimer);sessionTimer=0;}
-  if(stopTimer){window.clearTimeout(stopTimer);stopTimer=0;}
-  audioNodes.forEach(node=>{
-    try{if(typeof node.stop==='function')node.stop();}catch(_){}
-    try{node.disconnect();}catch(_){}
+  audioNodes.forEach(node => {
+    try{ if(typeof node.stop === 'function') node.stop(); }catch(_){}
+    try{ node.disconnect(); }catch(_){}
   });
-  audioNodes=[];
-  const oldContext=audioContext;
-  audioContext=null;
-  masterGain=null;
-  breathGain=null;
-  if(oldContext)oldContext.close().catch(()=>{});
-  active=false;
-  stopping=false;
+  audioNodes = [];
+  if(audioContext){
+    audioContext.close().catch(()=>{});
+    audioContext = null;
+  }
+  masterGain = null;
+  breathGain = null;
+  active = false;
+  stopping = false;
   document.body.classList.remove('active');
-  entry.hidden=false;
-  gl.clearColor(0,0,0,1);
+  entry.hidden = false;
+  releaseWakeLock();
+  gl.clearColor(0, 0, 0, 1);
   gl.clear(gl.COLOR_BUFFER_BIT);
-  if(document.fullscreenElement&&document.exitFullscreen){
-    try{
-      const result=document.exitFullscreen();
-      if(result&&typeof result.catch==='function')result.catch(()=>{});
-    }catch(_){}
+  if(document.fullscreenElement && document.exitFullscreen){
+    try{ document.exitFullscreen().catch(()=>{}); }catch(_){}
   }
 }
 
 function stop(){
-  if(!active||stopping)return;
-  if(sessionTimer){window.clearTimeout(sessionTimer);sessionTimer=0;}
-  stopping=true;
+  if(!active || stopping) return;
+  stopping = true;
   cancelAnimationFrame(animationFrame);
-  if(audioContext&&masterGain){
-    const now=audioContext.currentTime;
+  if(audioContext && masterGain){
+    const now = audioContext.currentTime;
     try{
-      const current=Math.max(masterGain.gain.value,0.0001);
       masterGain.gain.cancelScheduledValues(now);
-      masterGain.gain.setValueAtTime(current,now);
-      masterGain.gain.exponentialRampToValueAtTime(0.0001,now+3.0);
+      masterGain.gain.setValueAtTime(Math.max(masterGain.gain.value, 0.001), now);
+      masterGain.gain.exponentialRampToValueAtTime(0.001, now + 2.5);
     }catch(_){}
-    stopTimer=window.setTimeout(finishStop,3050);
+    setTimeout(finishStop, 2550);
   }else{
-    stopTimer=window.setTimeout(finishStop,100);
+    setTimeout(finishStop, 100);
   }
 }
 
-entry.addEventListener('click',enter);
-canvas.addEventListener('click',()=>{if(active)stop();});
-document.addEventListener('keydown',event=>{
-  if(event.key==='Escape'&&active){
+entry.addEventListener('click', enter);
+canvas.addEventListener('click', () => { if(active) stop(); });
+document.addEventListener('keydown', event => {
+  if(event.key === 'Escape' && active){
     event.preventDefault();
     stop();
   }
 });
-document.addEventListener('visibilitychange',()=>{
-  if(!audioContext||!active||stopping)return;
-  if(document.hidden&&audioContext.state==='running'){
+document.addEventListener('visibilitychange', () => {
+  if(!audioContext || !active || stopping) return;
+  if(document.hidden){
     audioContext.suspend().catch(()=>{});
-  }else if(!document.hidden&&audioContext.state==='suspended'){
+  }else{
     audioContext.resume().catch(()=>{});
+    requestWakeLock();
   }
 });
 })();
