@@ -52,8 +52,6 @@ body.active{cursor:none}
     <span id="entry-dot"></span>
   </div>
 </button>
-<div id="stage-label" aria-live="polite">PORTA ABYSSI · FIXATIO</div>
-<button id="stop-control" type="button" aria-label="Завершить практику">ЗАВЕРШИТЬ</button>
 
 <script>
 (()=> {
@@ -68,15 +66,6 @@ const sigilCanvas = document.getElementById('sigil-canvas');
 const sigilCtx = sigilCanvas.getContext('2d');
 const entry = document.getElementById('entry');
 const holdCircle = document.getElementById('hold-progress');
-const stageLabel = document.getElementById('stage-label');
-const stopControl = document.getElementById('stop-control');
-const STAGES = [
-  {at:0, name:'I · FIXATIO'},
-  {at:198, name:'II · DESCENSUS'},
-  {at:462, name:'III · EXCITATIO'},
-  {at:792, name:'IV · TRANSFORMATIO'},
-  {at:1122, name:'V · REDUCTIO'}
-];
 
 const gl = canvas.getContext('webgl2', {
   alpha:false, antialias:true, depth:false, stencil:false,
@@ -167,10 +156,19 @@ void main(){
   screenUV.y = 1.0 - screenUV.y;
   float t = u_time;
 
-  // Точная пользовательская иллюстрация без перерисовки и геометрических изменений.
-  // Сохраняем пропорции исходного изображения и вписываем его целиком в экран.
+  // Пять непрерывно интерполируемых стадий, без дискретных переключений.
+  float p = clamp(u_phase,  0.0, 1.0);
+  float s2 = smoothstep(0.16, 0.24, p);
+  float s3 = smoothstep(0.36, 0.44, p);
+  float s4 = smoothstep(0.56, 0.64, p);
+  float s5 = smoothstep(0.76, 0.84, p);
+  float activity = 0.10 + 0.12*s2 + 0.13*s3 + 0.14*s4 + 0.06*s5;
+  float finishSoft = 1.0 - 0.32*s5;
+
+  // Исходная иллюстрация остаётся базовым слоем. Коррекция UV ограничена
+  // кольцевой областью тела змея; центральная композиция и фон не вращаются.
   const float imageAspect = 0.75; // 864 × 1152
-  float screenAspect = u_resolution.x / u_resolution.y;
+  float screenAspect = u_resolution.x / max(u_resolution.y, 1.0);
   vec2 artUV = screenUV;
   float visible = 1.0;
   if(screenAspect < imageAspect){
@@ -182,30 +180,45 @@ void main(){
     artUV.x = (screenUV.x - (1.0 - imageWidthOnScreen) * 0.5) / imageWidthOnScreen;
     visible = step(0.0, artUV.x) * step(artUV.x, 1.0);
   }
-  // Texture upload uses UNPACK_FLIP_Y_WEBGL, so convert top-down screen UV.
-  // Пять мягко связанных стадий: масштаб и цвет меняются без вспышек и скачков.
-  float p = clamp(u_phase, 0.0, 1.0);
-  float fix = 1.0 - smoothstep(0.00, 0.20, p);
-  float desc = smoothstep(0.12, 0.30, p) * (1.0 - smoothstep(0.38, 0.52, p));
-  float excite = smoothstep(0.34, 0.52, p) * (1.0 - smoothstep(0.62, 0.76, p));
-  float transform = smoothstep(0.60, 0.78, p) * (1.0 - smoothstep(0.88, 0.98, p));
-  float returnStage = smoothstep(0.82, 1.0, p);
-  float breath = 1.0 + 0.008 * sin(t * 0.19) * (0.35 + 0.65 * desc + 0.45 * transform);
-  vec2 centeredUV = artUV - 0.5;
-  centeredUV /= breath;
-  float drift = 0.0025 * sin(t * 0.07);
-  centeredUV = rotate2(centeredUV, drift * (desc + transform));
-  artUV = centeredUV + 0.5;
   artUV.y = 1.0 - artUV.y;
-  vec3 col = texture(u_artwork, clamp(artUV, 0.0, 1.0)).rgb * visible;
-  float warmth = 0.035 * (fix + returnStage) + 0.055 * transform;
-  col = mix(col, col * vec3(0.82, 0.91, 1.08), 0.12 * desc);
-  col = mix(col, col * vec3(1.10, 0.83, 0.91), 0.10 * excite);
-  col = mix(col, col * vec3(0.82, 1.08, 1.12), 0.18 * transform);
-  col = mix(col, col * vec3(1.08, 0.98, 0.84), 0.12 * returnStage);
-  col += vec3(1.0, 0.72, 0.38) * warmth * (0.25 + 0.25 * sin(t * 0.11));
 
-  // Сохраняем существующую функцию нанесения и растворения личной сигилы.
+  // Локальное параметрическое движение по кольцу: мягкое смещение вдоль
+  // замкнутой окружности плюс малая радиальная волна. Это не деформация
+  // геометрии и не вращение всего кадра; маска не затрагивает сигил и глаз.
+  vec2 bodyP = (artUV - 0.5) * vec2(1.0, 1.34);
+  float bodyR = length(bodyP);
+  float bodyA = atan(bodyP.y, bodyP.x);
+  float bodyMask = smoothstep(0.325, 0.365, bodyR) *
+                   (1.0 - smoothstep(0.425, 0.455, bodyR));
+  float travel = t * (0.012 + 0.018*activity) * finishSoft;
+  float wave = sin(bodyA*9.0 - t*(0.20 + 0.12*activity));
+  float angularFlow = bodyMask * (travel + wave*(0.004 + 0.006*activity));
+  float radialFlow = bodyMask * wave * (0.0015 + 0.0025*activity);
+  float warpedA = bodyA + angularFlow;
+  float warpedR = bodyR + radialFlow;
+  vec2 warpedP = vec2(cos(warpedA), sin(warpedA)) * warpedR;
+  vec2 sampleUV = warpedP / vec2(1.0, 1.34) + 0.5;
+  vec3 col = texture(u_artwork, clamp(sampleUV, 0.0, 1.0)).rgb * visible;
+
+  // Движущиеся блики следуют по существующей чешуйчатой полосе.
+  float scaleGlint = pow(max(0.0, sin(bodyA*31.0 - t*(0.42 + 0.24*activity))), 12.0);
+  float glintBand = smoothstep(0.335, 0.375, bodyR) *
+                    (1.0 - smoothstep(0.415, 0.445, bodyR));
+  vec3 glintColor = mix(vec3(0.08,0.42,0.27), vec3(0.40,0.18,0.62), s3);
+  glintColor = mix(glintColor, vec3(0.62,0.43,0.19), s4*0.55);
+  col += glintColor * scaleGlint * glintBand * activity * 0.11 * finishSoft;
+
+  // Центральное отверстие исходного символа получает мягкую глубину света.
+  // Его контур и золотая рамка остаются частью исходной иллюстрации.
+  vec2 eyeP = (artUV - 0.5) * vec2(1.0, 1.34);
+  float eyeR = length(eyeP * vec2(1.0, 0.56));
+  float eyeGlow = exp(-eyeR*eyeR*1850.0);
+  vec3 eyeTint = mix(vec3(0.035,0.24,0.16), vec3(0.24,0.08,0.36), s3);
+  eyeTint = mix(eyeTint, vec3(0.30,0.20,0.10), s5*0.35);
+  float eyePulse = 0.72 + 0.28*sin(t*0.24);
+  col += eyeTint * eyeGlow * (0.12 + 0.10*activity) * eyePulse;
+
+  // Сохранена исходная функция нанесения и растворения личной сигилы.
   float dissolve = smoothstep(1020.0, 1035.0, t);
   float sigilFlare = smoothstep(1015.0, 1020.0, t) * (1.0 - smoothstep(1020.0, 1026.0, t));
   if(dissolve < 1.0){
@@ -222,6 +235,7 @@ void main(){
 
   col *= u_envelope;
   outColor = vec4(col, 1.0);
+}
 }`;
 
 function compileShader(type, source){
@@ -596,11 +610,6 @@ function draw(now){
   }
 
   const phase = Math.min(elapsed / SESSION_DURATION, 1.0);
-  let currentStage = STAGES[0];
-  for(let i=1;i<STAGES.length;i++){ if(elapsed >= STAGES[i].at) currentStage = STAGES[i]; }
-  if(stageLabel.textContent !== 'PORTA ABYSSI · ' + currentStage.name){
-    stageLabel.textContent = 'PORTA ABYSSI · ' + currentStage.name;
-  }
   let env = 1.0;
   if(elapsed < FADE_IN_SEC){
     env = elapsed / FADE_IN_SEC;
@@ -631,7 +640,6 @@ async function enter(){
   document.body.classList.add('active');
   entry.hidden = true;
   startTime = performance.now();
-  stageLabel.textContent = 'PORTA ABYSSI · I · FIXATIO';
   window.scrollTo(0, 1);
 
   await requestWakeLock();
@@ -696,7 +704,6 @@ function stop(){
 }
 
 canvas.addEventListener('click', () => { if(active) stop(); });
-stopControl.addEventListener('click', event => { event.stopPropagation(); stop(); });
 document.addEventListener('keydown', event => {
   if(event.key === 'Escape' && active){
     event.preventDefault();
