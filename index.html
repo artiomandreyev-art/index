@@ -6,7 +6,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="theme-color" content="#000000">
-    <title>Infinite Void Mirror</title>
+    <title>Void Mirror</title>
     <style>
         * {
             margin: 0;
@@ -33,13 +33,13 @@
         #overlay {
             position: fixed;
             inset: 0;
-            background: rgba(0, 0, 0, 0.94);
+            background: #000000;
             display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: center;
             z-index: 10;
-            transition: opacity 1.2s ease;
+            transition: opacity 1.5s ease;
             padding: 24px;
             text-align: center;
         }
@@ -49,76 +49,52 @@
         }
         button {
             background: transparent;
-            color: #9e3b3b;
-            border: 1px solid #4d1a1a;
-            padding: 15px 36px;
-            font-size: 15px;
-            letter-spacing: 2.5px;
+            color: #662222;
+            border: 1px solid #331111;
+            padding: 14px 32px;
+            font-size: 16px;
+            letter-spacing: 2px;
             text-transform: uppercase;
             border-radius: 30px;
             cursor: pointer;
+            transition: all 0.4s ease;
         }
         button:active {
-            background: #1f0707;
-            color: #d45555;
+            background: #1a0505;
+            color: #aa3333;
         }
         .hint {
             margin-top: 18px;
-            color: #555555;
-            font-size: 13px;
-            max-width: 280px;
-            line-height: 1.5;
-        }
-        #err {
-            position: fixed;
-            top: 20px;
-            left: 16px;
-            right: 16px;
-            color: #ff5555;
+            color: #333333;
             font-size: 12px;
-            z-index: 20;
-            pointer-events: none;
+            max-width: 260px;
+            line-height: 1.5;
         }
     </style>
 </head>
 <body>
 
-<div id="err"></div>
 <div id="overlay">
-    <button id="startBtn">Вход в глубину</button>
-    <div class="hint">Откройте в Safari. Наклоняйте телефон или водите пальцем по экрану, чтобы заглянуть вглубь колодца.</div>
+    <button id="startBtn">Погружение</button>
+    <div class="hint">Используйте в темноте. Наклоняйте экран или касайтесь его — любой свет будет поглощен пустотой.</div>
 </div>
 
-<canvas id="abyss"></canvas>
+<canvas id="glcanvas"></canvas>
 
 <script>
-const errEl = document.getElementById('err');
-const canvas = document.getElementById('abyss');
-const gl = canvas.getContext('webgl', {
-    antialias: false,
-    alpha: false,
-    depth: false,
-    stencil: false
-});
-
-if (!gl) {
-    errEl.textContent = 'WebGL не поддерживается в этом браузере.';
-}
-
+const canvas = document.getElementById('glcanvas');
+const gl = canvas.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'high-performance' });
 const overlay = document.getElementById('overlay');
 const startBtn = document.getElementById('startBtn');
 
-let width = window.innerWidth;
-let height = window.innerHeight;
-let dpr = 1;
-
+let width, height, dpr;
 function resize() {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     width = window.innerWidth;
     height = window.innerHeight;
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
-    if (gl) gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.viewport(0, 0, canvas.width, canvas.height);
 }
 window.addEventListener('resize', resize);
 resize();
@@ -136,10 +112,9 @@ const fsSource = `
     uniform float u_time;
     uniform vec2 u_tilt;
     uniform vec3 u_touch;
-    uniform float u_fixation;
 
     float hash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.545);
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
     }
 
     float noise(vec2 p) {
@@ -154,88 +129,69 @@ const fsSource = `
     }
 
     void main() {
-        vec2 uv = gl_FragCoord.xy / u_resolution.xy;
-        vec2 p = uv - 0.5;
-        p.x *= u_resolution.x / u_resolution.y;
+        vec2 uv = (gl_FragCoord.xy - 0.5 * u_resolution.xy) / min(u_resolution.x, u_resolution.y);
+        
+        // Дыхательный ритм (~16 сек цикл)
+        float breath = sin(u_time * 0.39) * 0.5 + 0.5;
+        
+        // Внешняя кромка отверстия закреплена на поверхности стекла экрана
+        float rim = 0.27 + breath * 0.015;
+        float rOuter = length(uv);
 
-        // Верхняя граница колодца закреплена на стекле экрана
-        float rim = 0.26;
-        float rOuter = length(p);
-
-        // Всё, что вне отверстия — абсолютный ноль (#000000)
-        if (rOuter > rim + 0.015) {
+        // Вся плоскость экрана СНАРУЖИ дыры — абсолютный ноль (#000000)
+        if (rOuter > rim + 0.012) {
             gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
             return;
         }
 
-        // Параллакс: дно колодца смещается при наклоне под углом
-        vec2 deepShift = u_tilt * 0.16;
-        vec2 pInner = p - deepShift;
+        // Параллакс: глубокое дно внутри колодца смещается при наклоне телефона
+        vec2 deepShift = u_tilt * 0.17;
+        vec2 pInner = uv - deepShift;
         float rInner = length(pInner);
 
-        // Степень погружения от края (0.0) к центру (1.0)
-        float depthRatio = clamp((rim - rOuter) / rim, 0.0, 1.0);
+        // Интерполяция координат от неподвижной кромки (rim) вглубь шахты
+        float depthRatio = smoothstep(rim, 0.04, rOuter);
         float r = mix(rOuter, rInner, depthRatio);
         float angle = atan(pInner.y, pInner.x);
 
-        // Перспектива строго ВНУТРЬ отверстия
-        float inwardDepth = max(rim - r, 0.001);
-        float distortion = 0.015 / (inwardDepth + 0.03);
-        float spiral = angle + distortion * 0.14;
+        // Глубина внутрь от кромки
+        float inwardDepth = max(rim - r, 0.0001);
 
-        // Каскад зеркальных отражений, уходящих внутрь бесконечности
-        float logDepth = log(inwardDepth + 0.008) * 3.4 - u_time * 0.18;
+        // Бесконечная зеркальная перспектива внутрь ("зеркало напротив зеркала")
+        float logDepth = log(inwardDepth + 0.012) * 3.4 - u_time * 0.14;
         float mirrorLayers = fract(logDepth);
-        float ringSharpness = smoothstep(0.0, 0.08, mirrorLayers) * smoothstep(0.32, 0.08, mirrorLayers);
+        float mirrorRing = smoothstep(0.0, 0.08, mirrorLayers) * smoothstep(0.32, 0.08, mirrorLayers);
 
-        // Фрактальная текстура стенок шахты
-        float field = 0.0;
-        float scale = 1.0;
-        for (int i = 0; i < 4; i++) {
-            field += noise(vec2(
-                spiral * scale,
-                log(inwardDepth + 0.01) * scale + u_time * 0.03
-            )) / scale;
-            scale *= 2.0;
+        // Спиральное затягивание света внутрь колодца
+        float spiral = noise(vec2(angle * 3.0 + u_time * 0.2, log(inwardDepth + 0.015) * 4.0 + u_time * 0.45));
+
+        // Тонкая кромка входа на поверхности стекла
+        float rimGlow = exp(-abs(rOuter - rim) * 75.0) * 0.38;
+
+        // Внутренние стенки шахты (затухают по мере падения в глубину)
+        float innerCore = 0.042;
+        float attenuation = smoothstep(innerCore, rim, rInner);
+        float wallGlow = (mirrorRing * 0.28 + spiral * 0.22) * attenuation * step(rOuter, rim);
+
+        // Реакция на касание: вспышка фотонов внутри, затягиваемая в бездну
+        vec2 touchUV = (u_touch.xy - 0.5 * u_resolution.xy) / min(u_resolution.x, u_resolution.y);
+        float touchDist = length(uv - touchUV);
+        float touchGlow = exp(-touchDist * 11.0) * u_touch.z * step(rOuter, rim);
+
+        float totalEnergy = rimGlow + wallGlow + touchGlow;
+
+        // Абсолютная чернота (#000000) на самом дне колодца и при сверхмалых значениях
+        if (rInner < innerCore || totalEnergy < 0.015) {
+            gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+            return;
         }
 
-        // Кромка входа в дыру на поверхности стекла
-        float rimGlow = exp(-abs(rOuter - rim) * 65.0) * 0.09;
-
-        // Внутренние стенки и зеркальные кольца
-        float structure = max(0.0, field - 0.45) * 0.065;
-        float infiniteEchoes = ringSharpness * 0.075;
-
-        // Затухание света по мере падения на дно
-        float innerCore = 0.038;
-        float attenuation = smoothstep(innerCore, rim, r);
-
-        // Вспышка от касания внутри отверстия
-        vec2 touchUV = u_touch.xy / u_resolution.xy - 0.5;
-        touchUV.x *= u_resolution.x / u_resolution.y;
-        float touchDist = length(p - touchUV);
-        float touchGlow = exp(-touchDist * 10.0) * u_touch.z * 0.28;
-
-        // Маска самого отверстия
-        float insideMask = 1.0 - smoothstep(rim - 0.003, rim + 0.003, rOuter);
-
-        float rawBrightness = rimGlow + ((structure + infiniteEchoes) * attenuation + touchGlow) * insideMask;
-
-        // Мягкое анти-отражение при неподвижности (-tanh)
-        float opticalField = abs(-tanh(1.8 * u_fixation));
-        float finalBrightness = rawBrightness * (1.0 - opticalField * 0.45);
-
-        // Вишнево-графитовый спектр порога Дрейпера
+        // Оригинальный спектр нижнего порога излучения черного тела (глубокий темно-вишневый)
         vec3 color = vec3(
-            finalBrightness * 1.15,
-            finalBrightness * 0.52,
-            finalBrightness * 0.48
+            totalEnergy * 0.45,
+            pow(totalEnergy, 2.2) * 0.14,
+            pow(totalEnergy, 3.5) * 0.04
         );
-
-        // Абсолютно черная бездна на самом дне (#000000)
-        if (r < innerCore && rOuter < rim) {
-            color = vec3(0.0);
-        }
 
         gl_FragColor = vec4(color, 1.0);
     }
@@ -246,135 +202,125 @@ function createShader(gl, type, source) {
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
     if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-        errEl.textContent = 'Shader error: ' + gl.getShaderInfoLog(shader);
+        console.error(gl.getShaderInfoLog(shader));
         return null;
     }
     return shader;
 }
 
-if (gl) {
-    const program = gl.createProgram();
-    const vs = createShader(gl, gl.VERTEX_SHADER, vsSource);
-    const fs = createShader(gl, gl.FRAGMENT_SHADER, fsSource);
+const program = gl.createProgram();
+gl.attachShader(program, createShader(gl, gl.VERTEX_SHADER, vsSource));
+gl.attachShader(program, createShader(gl, gl.FRAGMENT_SHADER, fsSource));
+gl.linkProgram(program);
+gl.useProgram(program);
 
-    if (vs && fs) {
-        gl.attachShader(program, vs);
-        gl.attachShader(program, fs);
-        gl.linkProgram(program);
-        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-            errEl.textContent = 'Link error: ' + gl.getProgramInfoLog(program);
+const buffer = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+
+const posLoc = gl.getAttribLocation(program, 'a_position');
+gl.enableVertexAttribArray(posLoc);
+gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+const resLoc = gl.getUniformLocation(program, 'u_resolution');
+const timeLoc = gl.getUniformLocation(program, 'u_time');
+const tiltLoc = gl.getUniformLocation(program, 'u_tilt');
+const touchLoc = gl.getUniformLocation(program, 'u_touch');
+
+let targetTilt = { x: 0, y: 0 };
+let currentTilt = { x: 0, y: 0 };
+let touchState = { x: 0, y: 0, intensity: 0 };
+let sensorActive = false;
+let wakeLock = null;
+
+async function requestWakeLock() {
+    try {
+        if ('wakeLock' in navigator) {
+            wakeLock = await navigator.wakeLock.request('screen');
         }
-        gl.useProgram(program);
+    } catch (err) {}
+}
 
-        const buffer = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
-
-        const posLoc = gl.getAttribLocation(program, 'a_position');
-        gl.enableVertexAttribArray(posLoc);
-        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
-
-        const resLoc = gl.getUniformLocation(program, 'u_resolution');
-        const timeLoc = gl.getUniformLocation(program, 'u_time');
-        const tiltLoc = gl.getUniformLocation(program, 'u_tilt');
-        const touchLoc = gl.getUniformLocation(program, 'u_touch');
-        const fixationLoc = gl.getUniformLocation(program, 'u_fixation');
-
-        let targetTilt = { x: 0, y: 0 };
-        let currentTilt = { x: 0, y: 0 };
-        let prevTilt = { x: 0, y: 0 };
-        let touchState = { x: 0, y: 0, intensity: 0 };
-        let fixation = 0.0;
-        let sensorActive = false;
-        let isDragging = false;
-
-        function handleOrientation(e) {
-            if (e.gamma !== null && e.beta !== null) {
-                sensorActive = true;
-                targetTilt.x = Math.max(-1, Math.min(1, e.gamma / 28));
-                targetTilt.y = Math.max(-1, Math.min(1, (e.beta - 45) / 28));
-            }
-        }
-
-        function initSensors() {
-            if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-                DeviceOrientationEvent.requestPermission()
-                    .then(state => {
-                        if (state === 'granted') {
-                            window.addEventListener('deviceorientation', handleOrientation);
-                        }
-                    })
-                    .catch(() => {});
-            } else {
-                window.addEventListener('deviceorientation', handleOrientation);
-            }
-        }
-
-        canvas.addEventListener('touchstart', e => {
-            const t = e.touches[0];
-            isDragging = true;
-            touchState.x = t.clientX * dpr;
-            touchState.y = (height - t.clientY) * dpr;
-            touchState.intensity = 1.0;
-            fixation = Math.max(0.0, fixation - 0.35);
-        }, { passive: true });
-
-        canvas.addEventListener('touchmove', e => {
-            const t = e.touches[0];
-            touchState.x = t.clientX * dpr;
-            touchState.y = (height - t.clientY) * dpr;
-            touchState.intensity = 0.7;
-            if (!sensorActive && isDragging) {
-                targetTilt.x = Math.max(-1, Math.min(1, ((t.clientX / width) - 0.5) * 2.2));
-                targetTilt.y = Math.max(-1, Math.min(1, (0.5 - (t.clientY / height)) * 2.2));
-            }
-        }, { passive: true });
-
-        canvas.addEventListener('touchend', () => {
-            isDragging = false;
-            if (!sensorActive) {
-                targetTilt = { x: 0, y: 0 };
-            }
-        });
-
-        startBtn.addEventListener('click', () => {
-            initSensors();
-            overlay.classList.add('hidden');
-        });
-
-        let startTime = performance.now();
-        function render(now) {
-            const elapsed = (now - startTime) * 0.001;
-
-            currentTilt.x += (targetTilt.x - currentTilt.x) * 0.07;
-            currentTilt.y += (targetTilt.y - currentTilt.y) * 0.07;
-
-            const motionDelta = Math.hypot(currentTilt.x - prevTilt.x, currentTilt.y - prevTilt.y);
-            prevTilt.x = currentTilt.x;
-            prevTilt.y = currentTilt.y;
-
-            if (motionDelta < 0.0015 && touchState.intensity < 0.05) {
-                fixation = Math.min(1.0, fixation + 0.0025);
-            } else {
-                fixation = Math.max(0.0, fixation - motionDelta * 6.0);
-            }
-
-            if (touchState.intensity > 0.001) {
-                touchState.intensity *= 0.94;
-            }
-
-            gl.uniform2f(resLoc, canvas.width, canvas.height);
-            gl.uniform1f(timeLoc, elapsed);
-            gl.uniform2f(tiltLoc, currentTilt.x, currentTilt.y);
-            gl.uniform3f(touchLoc, touchState.x, touchState.y, touchState.intensity);
-            gl.uniform1f(fixationLoc, fixation);
-
-            gl.drawArrays(gl.TRIANGLES, 0, 6);
-            requestAnimationFrame(render);
-        }
-        requestAnimationFrame(render);
+function handleOrientation(e) {
+    if (e.gamma !== null && e.beta !== null) {
+        sensorActive = true;
+        targetTilt.x = Math.max(-1, Math.min(1, e.gamma / 30));
+        targetTilt.y = Math.max(-1, Math.min(1, (e.beta - 45) / 30));
     }
 }
+
+function initSensors() {
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        DeviceOrientationEvent.requestPermission()
+            .then(state => {
+                if (state === 'granted') {
+                    window.addEventListener('deviceorientation', handleOrientation);
+                }
+            })
+            .catch(() => {});
+    } else {
+        window.addEventListener('deviceorientation', handleOrientation);
+    }
+}
+
+function triggerTouch(clientX, clientY) {
+    touchState.x = clientX * dpr;
+    touchState.y = (height - clientY) * dpr;
+    touchState.intensity = 0.85;
+}
+
+canvas.addEventListener('touchstart', e => {
+    const t = e.touches[0];
+    triggerTouch(t.clientX, t.clientY);
+}, { passive: true });
+
+canvas.addEventListener('touchmove', e => {
+    const t = e.touches[0];
+    triggerTouch(t.clientX, t.clientY);
+    if (!sensorActive) {
+        targetTilt.x = Math.max(-1, Math.min(1, ((t.clientX / width) - 0.5) * 2.0));
+        targetTilt.y = Math.max(-1, Math.min(1, (0.5 - (t.clientY / height)) * 2.0));
+    }
+}, { passive: true });
+
+canvas.addEventListener('touchend', () => {
+    if (!sensorActive) {
+        targetTilt = { x: 0, y: 0 };
+    }
+});
+
+canvas.addEventListener('mousedown', e => triggerTouch(e.clientX, e.clientY));
+
+startBtn.addEventListener('click', () => {
+    initSensors();
+    requestWakeLock();
+    overlay.classList.add('hidden');
+});
+
+let startTime = performance.now();
+function render(now) {
+    const elapsed = (now - startTime) * 0.001;
+
+    currentTilt.x += (targetTilt.x - currentTilt.x) * 0.06;
+    currentTilt.y += (targetTilt.y - currentTilt.y) * 0.06;
+
+    if (touchState.intensity > 0.001) {
+        touchState.intensity *= 0.94;
+        const centerX = canvas.width * 0.5 + currentTilt.x * 0.17 * Math.min(canvas.width, canvas.height);
+        const centerY = canvas.height * 0.5 + currentTilt.y * 0.17 * Math.min(canvas.width, canvas.height);
+        touchState.x += (centerX - touchState.x) * 0.06;
+        touchState.y += (centerY - touchState.y) * 0.06;
+    }
+
+    gl.uniform2f(resLoc, canvas.width, canvas.height);
+    gl.uniform1f(timeLoc, elapsed);
+    gl.uniform2f(tiltLoc, currentTilt.x, currentTilt.y);
+    gl.uniform3f(touchLoc, touchState.x, touchState.y, touchState.intensity);
+
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
 </script>
 </body>
 </html>
