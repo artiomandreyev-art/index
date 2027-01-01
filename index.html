@@ -6,7 +6,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="theme-color" content="#000000">
-    <title>Abyss Parallax</title>
+    <title>Abyss Fixed</title>
     <style>
         * {
             margin: 0;
@@ -33,13 +33,13 @@
         #overlay {
             position: fixed;
             inset: 0;
-            background: #000000;
+            background: rgba(0, 0, 0, 0.92);
             display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: center;
             z-index: 10;
-            transition: opacity 1.6s ease;
+            transition: opacity 1.2s ease;
             padding: 24px;
             text-align: center;
         }
@@ -49,26 +49,33 @@
         }
         button {
             background: transparent;
-            color: #5c2424;
-            border: 1px solid #2e1212;
-            padding: 14px 34px;
+            color: #a84444;
+            border: 1px solid #592020;
+            padding: 16px 36px;
             font-size: 15px;
             letter-spacing: 2.5px;
             text-transform: uppercase;
             border-radius: 30px;
             cursor: pointer;
-            transition: all 0.4s ease;
-        }
-        button:active {
-            background: #1a0606;
-            color: #a33636;
         }
         .hint {
             margin-top: 18px;
-            color: #383838;
-            font-size: 12px;
+            color: #666666;
+            font-size: 13px;
             max-width: 280px;
             line-height: 1.5;
+        }
+        #status {
+            position: fixed;
+            bottom: 20px;
+            left: 0;
+            right: 0;
+            text-align: center;
+            color: #442222;
+            font-size: 11px;
+            pointer-events: none;
+            transition: opacity 3s ease;
+            z-index: 5;
         }
     </style>
 </head>
@@ -76,9 +83,10 @@
 
 <div id="overlay">
     <button id="startBtn">Открыть бездну</button>
-    <div class="hint">Смотрите на экран под разными углами: гироскоп смещает глубину зеркального колодца.</div>
+    <div class="hint">Если гироскоп заблокирован Safari (локальный файл), двигайте пальцем по экрану для наклона глубины.</div>
 </div>
 
+<div id="status"></div>
 <canvas id="abyss"></canvas>
 
 <script>
@@ -87,11 +95,11 @@ const gl = canvas.getContext('webgl', {
     antialias: false,
     alpha: false,
     depth: false,
-    stencil: false,
-    powerPreference: 'high-performance'
+    stencil: false
 });
 const overlay = document.getElementById('overlay');
 const startBtn = document.getElementById('startBtn');
+const statusEl = document.getElementById('status');
 
 let width, height, dpr;
 function resize() {
@@ -118,10 +126,9 @@ const fsSource = `
     uniform float u_time;
     uniform vec2 u_tilt;
     uniform vec3 u_touch;
-    uniform float u_fixation;
 
     float hash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
     }
 
     float noise(vec2 p) {
@@ -140,73 +147,54 @@ const fsSource = `
         vec2 p = uv - 0.5;
         p.x *= u_resolution.x / u_resolution.y;
 
-        float breath = sin(u_time * 0.39) * 0.5 + 0.5;
-        
-        // Настоящий 3D-параллакс: трассировка 14 зеркальных слоев вглубь экрана
-        // При наклоне iPhone каждый следующий слой сдвигается сильнее предыдущего
+        float breath = sin(u_time * 0.45) * 0.5 + 0.5;
         float totalLight = 0.0;
-        float coreMask = 1.0;
 
+        // 14 зеркальных слоев колодца с выраженным параллаксом
         for (int i = 0; i < 14; i++) {
             float fi = float(i);
-            // Непрерывное движение слоев вглубь (бесконечное падение)
-            float z = fract(fi / 14.0 - u_time * 0.035);
-            // Нелинейная перспектива (чем глубже слой, тем он меньше)
-            float depthFactor = pow(z, 1.75);
-            float radius = mix(0.46, 0.05, depthFactor);
+            float z = fract(fi / 14.0 - u_time * 0.045);
+            float depthFactor = pow(z, 1.6);
+            float radius = mix(0.46, 0.06, depthFactor);
 
-            // Сдвиг слоя пропорционален его глубине и углу наклона телефона
-            vec2 layerOffset = u_tilt * (depthFactor * 0.38);
+            // Смещение каждого слоя пропорционально глубине
+            vec2 layerOffset = u_tilt * (depthFactor * 0.42);
             vec2 layerP = p - layerOffset;
             float r = length(layerP);
             float angle = atan(layerP.y, layerP.x);
 
-            // Тонкая световая кромка каждого зеркального отражения
-            float ring = exp(-abs(r - radius) * (45.0 + depthFactor * 60.0));
+            float ring = exp(-abs(r - radius) * (36.0 + depthFactor * 45.0));
+            float ripple = noise(vec2(angle * 3.0 + fi, z * 5.0 - u_time * 0.25));
+            float attenuation = (1.0 - depthFactor * 0.85) * smoothstep(0.0, 0.1, z);
             
-            // Легкая спиральная рябь вакуума на стенках колодца
-            float ripple = noise(vec2(angle * 3.0 + fi, z * 6.0 - u_time * 0.2));
-            
-            // Затухание света по закону Бугера-Ламберта-Бера с увеличением глубины
-            float attenuation = (1.0 - depthFactor) * smoothstep(0.0, 0.12, z);
-            
-            totalLight += ring * (0.4 + 0.6 * ripple) * attenuation * 0.022;
+            // Повышенная базовая видимость контуров для стабильной работы на любом уровне яркости iPhone
+            totalLight += ring * (0.45 + 0.55 * ripple) * attenuation * 0.085;
         }
 
-        // Самое глубокое дно колодца — абсолютно черная дыра (#000000), смещаемая на максимум
-        vec2 deepCenter = u_tilt * 0.38;
+        // Дно колодца — абсолютно черная дыра (#000000)
+        vec2 deepCenter = u_tilt * 0.42;
         float rCore = length(p - deepCenter);
-        float coreRadius = 0.11 + breath * 0.01;
+        float coreRadius = 0.11 + breath * 0.012;
         
-        // Горизонт событий на дне шахты
-        float coreHorizon = exp(-abs(rCore - coreRadius) * 70.0) * 0.028;
+        // Свечение кромки дна
+        float coreHorizon = exp(-abs(rCore - coreRadius) * 55.0) * 0.14;
         totalLight += coreHorizon;
 
-        // Вспышка фотонов от касания, затягиваемая на дно колодца
+        // Вспышка от касания
         vec2 touchUV = u_touch.xy / u_resolution.xy - 0.5;
         touchUV.x *= u_resolution.x / u_resolution.y;
         float touchDist = length(p - touchUV);
-        float touchGlow = exp(-touchDist * 10.0) * u_touch.z * 0.22;
-        totalLight += touchGlow;
+        totalLight += exp(-touchDist * 9.0) * u_touch.z * 0.35;
 
-        // Формула анти-отражения при неподвижности (-tanh)
-        float opticalField = abs(-tanh(2.2 * u_fixation));
-        totalLight *= (1.0 - opticalField * 0.65);
-
-        // Спектр нижнего порога излучения черного тела (глубокий вишнево-графитовый)
+        // Глубокий вишнево-графитовый спектр порога Дрейпера
         vec3 color = vec3(
-            totalLight * 1.2,
-            totalLight * 0.65,
-            totalLight * 0.6
+            totalLight * 1.1,
+            totalLight * 0.45,
+            totalLight * 0.42
         );
 
-        // Абсолютная чернота (#000000) внутри дна колодца
+        // Абсолютный черный #000000 внутри дна колодца
         if (rCore < coreRadius) {
-            color = vec3(0.0);
-        }
-
-        // Отсечение микрошумов в чистый ноль OLED
-        if (max(color.r, max(color.g, color.b)) < 0.003) {
             color = vec3(0.0);
         }
 
@@ -219,17 +207,21 @@ function createShader(gl, type, source) {
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
     if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-        console.error(gl.getShaderInfoLog(shader));
+        statusEl.textContent = 'Ошибка шейдера: ' + gl.getShaderInfoLog(shader);
         return null;
     }
     return shader;
 }
 
 const program = gl.createProgram();
-gl.attachShader(program, createShader(gl, gl.VERTEX_SHADER, vsSource));
-gl.attachShader(program, createShader(gl, gl.FRAGMENT_SHADER, fsSource));
-gl.linkProgram(program);
-gl.useProgram(program);
+const vs = createShader(gl, gl.VERTEX_SHADER, vsSource);
+const fs = createShader(gl, gl.FRAGMENT_SHADER, fsSource);
+if (vs && fs) {
+    gl.attachShader(program, vs);
+    gl.attachShader(program, fs);
+    gl.linkProgram(program);
+    gl.useProgram(program);
+}
 
 const buffer = gl.createBuffer();
 gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -243,28 +235,27 @@ const resLoc = gl.getUniformLocation(program, 'u_resolution');
 const timeLoc = gl.getUniformLocation(program, 'u_time');
 const tiltLoc = gl.getUniformLocation(program, 'u_tilt');
 const touchLoc = gl.getUniformLocation(program, 'u_touch');
-const fixationLoc = gl.getUniformLocation(program, 'u_fixation');
 
 let targetTilt = { x: 0, y: 0 };
 let currentTilt = { x: 0, y: 0 };
-let prevTilt = { x: 0, y: 0 };
 let touchState = { x: 0, y: 0, intensity: 0 };
-let fixation = 0.0;
-let wakeLock = null;
+let sensorActive = false;
+let isDragging = false;
+let dragStart = { x: 0, y: 0 };
 
-async function requestWakeLock() {
-    try {
-        if ('wakeLock' in navigator) {
-            wakeLock = await navigator.wakeLock.request('screen');
-        }
-    } catch (err) {}
+function showStatus(msg) {
+    statusEl.textContent = msg;
+    statusEl.style.opacity = '1';
+    setTimeout(() => { statusEl.style.opacity = '0'; }, 4000);
 }
 
-document.addEventListener('visibilitychange', () => {
-    if (wakeLock !== null && document.visibilityState === 'visible') {
-        requestWakeLock();
+function handleOrientation(e) {
+    if (e.gamma !== null && e.beta !== null) {
+        sensorActive = true;
+        targetTilt.x = Math.max(-1.2, Math.min(1.2, e.gamma / 25));
+        targetTilt.y = Math.max(-1.2, Math.min(1.2, (e.beta - 45) / 25));
     }
-});
+}
 
 function initSensors() {
     if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
@@ -272,44 +263,54 @@ function initSensors() {
             .then(state => {
                 if (state === 'granted') {
                     window.addEventListener('deviceorientation', handleOrientation);
+                    showStatus('Гироскоп активен');
+                } else {
+                    showStatus('Доступ к гироскопу отклонен — используйте свайп');
                 }
             })
-            .catch(console.error);
+            .catch(() => {
+                showStatus('Локальный режим: наклоняйте колодец пальцем');
+            });
     } else {
         window.addEventListener('deviceorientation', handleOrientation);
+        setTimeout(() => {
+            if (!sensorActive) {
+                showStatus('Свайпайте по экрану для изменения угла глубины');
+            }
+        }, 1200);
     }
 }
 
-function handleOrientation(e) {
-    if (e.gamma !== null && e.beta !== null) {
-        // Увеличенная чувствительность для выраженного 3D-параллакса под углом
-        targetTilt.x = Math.max(-1.2, Math.min(1.2, e.gamma / 25));
-        targetTilt.y = Math.max(-1.2, Math.min(1.2, (e.beta - 45) / 25));
-    }
-}
-
-function triggerTouch(clientX, clientY) {
-    touchState.x = clientX * dpr;
-    touchState.y = (height - clientY) * dpr;
-    touchState.intensity = 1.0;
-    fixation = Math.max(0.0, fixation - 0.4);
-}
-
+// Резервное и ручное управление углом через палец (работает везде, даже в локальных файлах)
 canvas.addEventListener('touchstart', e => {
     const t = e.touches[0];
-    triggerTouch(t.clientX, t.clientY);
+    isDragging = true;
+    dragStart = { x: t.clientX, y: t.clientY };
+    touchState.x = t.clientX * dpr;
+    touchState.y = (height - t.clientY) * dpr;
+    touchState.intensity = 1.0;
 }, { passive: true });
 
 canvas.addEventListener('touchmove', e => {
     const t = e.touches[0];
-    triggerTouch(t.clientX, t.clientY);
+    touchState.x = t.clientX * dpr;
+    touchState.y = (height - t.clientY) * dpr;
+    touchState.intensity = 0.8;
+    if (!sensorActive && isDragging) {
+        targetTilt.x = Math.max(-1.2, Math.min(1.2, ((t.clientX / width) - 0.5) * 2.4));
+        targetTilt.y = Math.max(-1.2, Math.min(1.2, (0.5 - (t.clientY / height)) * 2.4));
+    }
 }, { passive: true });
 
-canvas.addEventListener('mousedown', e => triggerTouch(e.clientX, e.clientY));
+canvas.addEventListener('touchend', () => {
+    isDragging = false;
+    if (!sensorActive) {
+        targetTilt = { x: 0, y: 0 };
+    }
+});
 
 startBtn.addEventListener('click', () => {
     initSensors();
-    requestWakeLock();
     overlay.classList.add('hidden');
 });
 
@@ -317,38 +318,22 @@ let startTime = performance.now();
 function render(now) {
     const elapsed = (now - startTime) * 0.001;
 
-    currentTilt.x += (targetTilt.x - currentTilt.x) * 0.07;
-    currentTilt.y += (targetTilt.y - currentTilt.y) * 0.07;
-
-    const motionDelta = Math.hypot(currentTilt.x - prevTilt.x, currentTilt.y - prevTilt.y);
-    prevTilt.x = currentTilt.x;
-    prevTilt.y = currentTilt.y;
-
-    if (motionDelta < 0.0015 && touchState.intensity < 0.05) {
-        fixation = Math.min(1.0, fixation + 0.003);
-    } else {
-        fixation = Math.max(0.0, fixation - motionDelta * 8.0);
-    }
+    currentTilt.x += (targetTilt.x - currentTilt.x) * 0.08;
+    currentTilt.y += (targetTilt.y - currentTilt.y) * 0.08;
 
     if (touchState.intensity > 0.001) {
-        touchState.intensity *= 0.94;
-        const centerX = canvas.width * 0.5 + currentTilt.x * 0.38 * Math.min(canvas.width, canvas.height);
-        const centerY = canvas.height * 0.5 + currentTilt.y * 0.38 * Math.min(canvas.width, canvas.height);
-        touchState.x += (centerX - touchState.x) * 0.06;
-        touchState.y += (centerY - touchState.y) * 0.06;
+        touchState.intensity *= 0.93;
     }
 
     gl.uniform2f(resLoc, canvas.width, canvas.height);
     gl.uniform1f(timeLoc, elapsed);
     gl.uniform2f(tiltLoc, currentTilt.x, currentTilt.y);
     gl.uniform3f(touchLoc, touchState.x, touchState.y, touchState.intensity);
-    gl.uniform1f(fixationLoc, fixation);
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     requestAnimationFrame(render);
 }
 requestAnimationFrame(render);
-})();
 </script>
 </body>
 </html>
