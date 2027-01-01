@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#000000">
-<title>PORTA ABYSSI — VII | Integrated Ophidian Engine</title>
+<title>PORTA ABYSSI — VII (Pure Psychophysics)</title>
 <style>
 :root{color-scheme:dark;background:#000}
 *{box-sizing:border-box}
@@ -52,6 +52,8 @@ body.active{cursor:none}
     <span id="entry-dot"></span>
   </div>
 </button>
+<div id="stage-label" aria-live="polite">PORTA ABYSSI · FIXATIO</div>
+<button id="stop-control" type="button" aria-label="Завершить практику">ЗАВЕРШИТЬ</button>
 
 <script>
 (()=> {
@@ -66,6 +68,15 @@ const sigilCanvas = document.getElementById('sigil-canvas');
 const sigilCtx = sigilCanvas.getContext('2d');
 const entry = document.getElementById('entry');
 const holdCircle = document.getElementById('hold-progress');
+const stageLabel = document.getElementById('stage-label');
+const stopControl = document.getElementById('stop-control');
+const STAGES = [
+  {at:0, name:'I · FIXATIO'},
+  {at:198, name:'II · DESCENSUS'},
+  {at:462, name:'III · EXCITATIO'},
+  {at:792, name:'IV · TRANSFORMATIO'},
+  {at:1122, name:'V · REDUCTIO'}
+];
 
 const gl = canvas.getContext('webgl2', {
   alpha:false, antialias:true, depth:false, stencil:false,
@@ -152,228 +163,64 @@ float sdVesica(vec2 p, float r, float d){
 }
 
 void main(){
-  float minRes = min(u_resolution.x, u_resolution.y);
-  vec2 uv = (gl_FragCoord.xy - 0.5 * u_resolution) / minRes;
   vec2 screenUV = gl_FragCoord.xy / u_resolution;
   screenUV.y = 1.0 - screenUV.y;
-  float aa = 1.55 / minRes;
-
   float t = u_time;
 
-  // 3 фазы 22-минутного психофизического цикла (1320 сек):
-  // I. 0-5 мин: Торможение бета-активности, настройка взгляда (10 Гц -> 6 Гц)
-  // II. 5-16.5 мин: Эффект Троксслера (растворение периферии, глубокая тета 4.0 Гц)
-  // III. 16.5-22 мин: Холодный фокус (тета 4.0 Гц + гамма 40 Гц), поглощение сигилы
-  float troxlerIn = smoothstep(0.23, 0.48, u_phase);
-  float troxlerOut = smoothstep(0.75, 0.87, u_phase);
-  float troxlerFade = troxlerIn * (1.0 - troxlerOut);
-
-  float p2 = smoothstep(0.18, 0.72, u_phase);
-  float p3 = smoothstep(0.75, 0.93, u_phase);
-
-  // Медленный рептильный/парасимпатический дыхательный цикл (15 -> 19 секунд)
-  float breathPeriod = mix(15.0, 19.0, troxlerFade);
-  float breath = 0.5 + 0.5 * sin(TAU * t / breathPeriod - PI * 0.5);
-
-  // Сверхмедленный "сердечный толчок" (брадикардия покоя: 32 уд/мин = цикл 1.875 сек)
-  float heartPhase = fract(t / 1.875);
-  float doublePulse = exp(-pow((heartPhase - 0.12) / 0.04, 2.0)) + 0.55 * exp(-pow((heartPhase - 0.28) / 0.05, 2.0));
-
-  float microTheta = sin(TAU * 4.0 * t);
-  float microGamma = sin(TAU * 40.0 * t) * p3;
-
-  // Многослойная оптическая глубина (Z-дыхание без наклонов экрана)
-  float scale = 1.0 + 0.016 * (breath - 0.5) * 2.0;
-  float abyssZoom = scale * (1.0 + 0.025 * sin(TAU * t / (breathPeriod * 1.4)));
-  float midZoom = scale * (1.0 - 0.010 * sin(TAU * t / breathPeriod));
-
-  vec2 p = uv / scale;
-  vec2 pMid = uv / midZoom;
-  vec2 pAbyss = uv / abyssZoom;
-
-  float r = length(p);
-  float angle = atan(p.y, p.x);
-  float rMid = length(pMid);
-  float aMid = atan(pMid.y, pMid.x);
-  float rAbyss = length(pAbyss);
-
-  vec3 gold = vec3(0.56, 0.43, 0.24);
-  vec3 goldLit = vec3(0.96, 0.78, 0.46);
-  vec3 blood = vec3(0.34, 0.015, 0.02);
-  vec3 bloodLit = vec3(0.78, 0.04, 0.05);
-  float stagePurple = smoothstep(0.28, 0.78, u_phase);
-  float stageDeep = smoothstep(0.72, 0.96, u_phase);
-  vec3 emeraldTone = vec3(0.025, 0.31, 0.205);
-  vec3 violetTone = vec3(0.19, 0.055, 0.31);
-  vec3 deepTone = vec3(0.075, 0.025, 0.14);
-  vec3 scotopicEmerald = mix(mix(emeraldTone, violetTone, stagePurple), deepTone, stageDeep * 0.62);
-  vec3 col = vec3(0.0);
-
-  // 1. Скотопическая фрактальная чешуя (Диаграмма Вороного, 507 нм)
-  vec2 cellP = pAbyss * 13.5;
-  float breathWarp = 0.009 * sin(cellP.y * 0.65 + t * TAU / breathPeriod) * (1.0 - 0.8 * troxlerFade);
-  cellP += vec2(breathWarp, -breathWarp * 0.7) + 0.0014 * microTheta * sin(cellP.yx * 1.4);
-  vec2 cell = floor(cellP), local = fract(cellP);
-  float nearest = 10.0, second = 10.0;
-  for(int y = -1; y <= 1; y++){
-    for(int x = -1; x <= 1; x++){
-      vec2 g = vec2(float(x), float(y));
-      vec2 seed = vec2(hash21(cell + g), hash21(cell + g + vec2(17.2, 9.3)));
-      vec2 delta = g + seed - 0.5 - local;
-      float dist = length(delta);
-      if(dist < nearest){ second = nearest; nearest = dist; }
-      else if(dist < second){ second = dist; }
-    }
+  // Точная пользовательская иллюстрация без перерисовки и геометрических изменений.
+  // Сохраняем пропорции исходного изображения и вписываем его целиком в экран.
+  const float imageAspect = 0.75; // 864 × 1152
+  float screenAspect = u_resolution.x / u_resolution.y;
+  vec2 artUV = screenUV;
+  float visible = 1.0;
+  if(screenAspect < imageAspect){
+    float imageHeightOnScreen = screenAspect / imageAspect;
+    artUV.y = (screenUV.y - (1.0 - imageHeightOnScreen) * 0.5) / imageHeightOnScreen;
+    visible = step(0.0, artUV.y) * step(artUV.y, 1.0);
+  } else {
+    float imageWidthOnScreen = imageAspect / screenAspect;
+    artUV.x = (screenUV.x - (1.0 - imageWidthOnScreen) * 0.5) / imageWidthOnScreen;
+    visible = step(0.0, artUV.x) * step(artUV.x, 1.0);
   }
-  float voronoiEdge = 1.0 - smoothstep(0.022, 0.055, second - nearest);
-  float scaleMask = 1.0 - smoothstep(0.18, 0.68, rAbyss);
-  vec3 scaleCol = mix(gold, scotopicEmerald, 0.48 + 0.35 * p2);
-  col += scaleCol * voronoiEdge * scaleMask * (0.095 + 0.045 * p2) * (1.0 - 0.50 * troxlerFade);
+  // Texture upload uses UNPACK_FLIP_Y_WEBGL, so convert top-down screen UV.
+  // Пять мягко связанных стадий: масштаб и цвет меняются без вспышек и скачков.
+  float p = clamp(u_phase, 0.0, 1.0);
+  float fix = 1.0 - smoothstep(0.00, 0.20, p);
+  float desc = smoothstep(0.12, 0.30, p) * (1.0 - smoothstep(0.38, 0.52, p));
+  float excite = smoothstep(0.34, 0.52, p) * (1.0 - smoothstep(0.62, 0.76, p));
+  float transform = smoothstep(0.60, 0.78, p) * (1.0 - smoothstep(0.88, 0.98, p));
+  float returnStage = smoothstep(0.82, 1.0, p);
+  float breath = 1.0 + 0.008 * sin(t * 0.19) * (0.35 + 0.65 * desc + 0.45 * transform);
+  vec2 centeredUV = artUV - 0.5;
+  centeredUV /= breath;
+  float drift = 0.0025 * sin(t * 0.07);
+  centeredUV = rotate2(centeredUV, drift * (desc + transform));
+  artUV = centeredUV + 0.5;
+  artUV.y = 1.0 - artUV.y;
+  vec3 col = texture(u_artwork, clamp(artUV, 0.0, 1.0)).rgb * visible;
+  float warmth = 0.035 * (fix + returnStage) + 0.055 * transform;
+  col = mix(col, col * vec3(0.82, 0.91, 1.08), 0.12 * desc);
+  col = mix(col, col * vec3(1.10, 0.83, 0.91), 0.10 * excite);
+  col = mix(col, col * vec3(0.82, 1.08, 1.12), 0.18 * transform);
+  col = mix(col, col * vec3(1.08, 0.98, 0.84), 0.12 * returnStage);
+  col += vec3(1.0, 0.72, 0.38) * warmth * (0.25 + 0.25 * sin(t * 0.11));
 
-  // 2. Медленная логарифмическая воронка погружения (анти-адаптация сетчатки)
-  float driftSpeed = mix(0.018, 0.002, troxlerFade) + 0.014 * p3;
-  float logPhase = fract(log(max(rAbyss, 0.001)) * 1.55 + t * driftSpeed);
-  float logRings = 1.0 - smoothstep(0.015, 0.042, abs(logPhase - 0.5));
-  col += mix(bloodLit, scotopicEmerald, 0.35) * logRings * (1.0 - smoothstep(0.14, 0.58, rAbyss)) * (0.18 * (1.0 - 0.7 * troxlerFade));
-
-  float periphAlpha = 1.0 - 0.84 * troxlerFade;
-
-  // 3. Гипнотически медленный чешуйчатый Уроборос
-  float orbit = t * 0.021 * (1.0 - 0.92 * troxlerFade);
-  float ringR = 0.345 + 0.0014 * microTheta * sin(aMid * 7.0 + t * 0.09) * (1.0 - troxlerFade);
-  float radial = abs(rMid - ringR);
-  float bodyWidth = 0.013 + 0.0012 * sin(aMid * 3.0 + orbit);
-  float rel = mod(aMid - orbit + TAU, TAU);
-  float headAngle = 0.14 + 0.022 * sin(t * 0.07) * (1.0 - troxlerFade);
-  float headDist = abs(mod(rel - headAngle + PI, TAU) - PI);
-  float headMask = 1.0 - smoothstep(0.075, 0.115, headDist);
-  float tailTaper = smoothstep(0.0, 0.48, headDist);
-
-  float actualWidth = bodyWidth * (0.45 + 0.55 * tailTaper);
-  float bodyCore = 1.0 - smoothstep(actualWidth, actualWidth + aa * 1.4, radial);
-  float bodyRim = 1.0 - smoothstep(0.0012, 0.0012 + aa, abs(radial - actualWidth));
-  float snakeScales = 0.65 + 0.35 * sin(rel * 95.0) * cos((rMid - ringR) * 320.0);
-  float serpent = bodyCore * (1.0 - 0.92 * headMask);
-
-  col += mix(blood, bloodLit, 0.65) * serpent * snakeScales * 0.85 * periphAlpha;
-  col += gold * bodyRim * (1.0 - 0.92 * headMask) * 0.75 * periphAlpha;
-  col += bloodLit * exp(-pow(radial / 0.026, 2.0)) * 0.15 * periphAlpha;
-
-  vec2 hp = rotate2(pMid, -orbit - headAngle);
-  vec2 hLocal = hp - vec2(ringR, 0.0);
-  float upperJaw = sdTriangle(hLocal, vec2(-0.036, -0.017), vec2(0.034, 0.002), vec2(-0.025, 0.003));
-  float lowerJaw = sdTriangle(hLocal, vec2(-0.032, 0.016), vec2(0.026, 0.006), vec2(-0.022, 0.005));
-  float jawInk = max(
-    1.0 - smoothstep(0.0016, 0.0016 + aa, abs(upperJaw)),
-    1.0 - smoothstep(0.0014, 0.0014 + aa, abs(lowerJaw))
-  ) * headMask;
-  col += goldLit * jawInk * 0.92 * periphAlpha;
-
-  // 4. Астролябические кольца и 36 градуировочных насечек
-  col += gold * (1.0 - smoothstep(0.0018, 0.0018 + aa, abs(r - 0.265))) * 0.62 * periphAlpha;
-  col += gold * (1.0 - smoothstep(0.0015, 0.0015 + aa, abs(r - 0.398))) * 0.50 * periphAlpha;
-  col += gold * (1.0 - smoothstep(0.0012, 0.0012 + aa, abs(r - 0.438))) * 0.38 * periphAlpha;
-
-  for(int i = 0; i < 36; i++){
-    float a = TAU * float(i) / 36.0 - t * 0.005 * (1.0 - troxlerFade);
-    vec2 dir = vec2(cos(a), sin(a));
-    float inner = 0.402;
-    float outer = (i % 3 == 0) ? 0.434 : 0.420;
-    float tick = sdSegment(p, dir * inner, dir * outer);
-    col += goldLit * (1.0 - smoothstep(0.0013, 0.0013 + aa, tick)) * (i % 3 == 0 ? 0.62 : 0.34) * periphAlpha;
-  }
-
-  // 5. Двойной перевернутый треугольник Воды/Бездны
-  float triangle = abs(sdTriangle(p, vec2(0.0, -0.258), vec2(-0.222, 0.146), vec2(0.222, 0.146)));
-  col += goldLit * (1.0 - smoothstep(0.0020, 0.0020 + aa, triangle)) * 0.80 * (1.0 - 0.65 * troxlerFade);
-
-  float innerTriangle = abs(sdTriangle(p, vec2(0.0, -0.206), vec2(-0.178, 0.116), vec2(0.178, 0.116)));
-  col += gold * (1.0 - smoothstep(0.0014, 0.0014 + aa, innerTriangle)) * 0.50 * (1.0 - 0.65 * troxlerFade);
-
-  // 6. Алхимическая ось Серы, вертикальный ромб и крылья сигила
-  float axisLine = (1.0 - smoothstep(0.0014, 0.0014 + aa, abs(p.x))) * (1.0 - smoothstep(0.44, 0.49, abs(p.y)));
-  col += gold * axisLine * 0.55 * (1.0 - 0.65 * troxlerFade);
-
-  float diamond = abs(abs(p.x) * 1.48 + abs(p.y) * 0.66 - 0.128);
-  col += goldLit * (1.0 - smoothstep(0.0016, 0.0016 + aa, diamond)) * 0.58 * (1.0 - 0.5 * troxlerFade);
-
-  float sigAlpha = 1.0 - 0.55 * troxlerFade;
-  for(int side = -1; side <= 1; side += 2){
-    float s = float(side);
-    float v1 = sdSegment(p, vec2(0.0, 0.035), vec2(s * 0.142, 0.128));
-    float v2 = sdSegment(p, vec2(s * 0.142, 0.128), vec2(s * 0.108, 0.128));
-    float v3 = sdSegment(p, vec2(s * 0.142, 0.128), vec2(s * 0.142, 0.095));
-    float c1 = sdSegment(p, vec2(s * 0.052, 0.092), vec2(s * 0.084, 0.058));
-    float c2 = sdSegment(p, vec2(s * 0.078, 0.109), vec2(s * 0.110, 0.075));
-    float b1 = sdSegment(p, vec2(0.0, -0.065), vec2(s * 0.125, -0.145));
-    float b2 = sdSegment(p, vec2(s * 0.112, -0.155), vec2(s * 0.138, -0.135));
-
-    col += goldLit * (1.0 - smoothstep(0.0016, 0.0016 + aa, v1)) * 0.65 * sigAlpha;
-    col += goldLit * (1.0 - smoothstep(0.0015, 0.0015 + aa, v2)) * 0.58 * sigAlpha;
-    col += goldLit * (1.0 - smoothstep(0.0015, 0.0015 + aa, v3)) * 0.58 * sigAlpha;
-    col += gold * (1.0 - smoothstep(0.0013, 0.0013 + aa, c1)) * 0.50 * sigAlpha;
-    col += gold * (1.0 - smoothstep(0.0013, 0.0013 + aa, c2)) * 0.50 * sigAlpha;
-    col += gold * (1.0 - smoothstep(0.0013, 0.0013 + aa, b1)) * 0.46 * sigAlpha;
-    col += gold * (1.0 - smoothstep(0.0013, 0.0013 + aa, b2)) * 0.46 * sigAlpha;
-  }
-
-  // 7. Поглощение личной сигилы зрачком на 17-й минуте
-  float dissolve = smoothstep(1020.0, 1040.0, t);
-  float sigilFlare = smoothstep(1012.0, 1020.0, t) * (1.0 - smoothstep(1020.0, 1028.0, t));
+  // Сохраняем существующую функцию нанесения и растворения личной сигилы.
+  float dissolve = smoothstep(1020.0, 1035.0, t);
+  float sigilFlare = smoothstep(1015.0, 1020.0, t) * (1.0 - smoothstep(1020.0, 1026.0, t));
   if(dissolve < 1.0){
-    vec2 sCentered = (screenUV - 0.5) / scale;
-    float pull = 1.0 + dissolve * 5.0;
-    sCentered = rotate2(sCentered * pull, dissolve * 1.1);
-    float noiseDissolve = hash21(gl_FragCoord.xy + fract(t) * 100.0);
+    vec2 sCentered = (screenUV - 0.5);
+    float pull = 1.0 + dissolve * 6.5;
+    float c = cos(dissolve * 2.2), s = sin(dissolve * 2.2);
+    sCentered = mat2(c, -s, s, c) * (sCentered * pull);
+    float noiseDissolve = fract(sin(dot(gl_FragCoord.xy + fract(t) * 100.0, vec2(12.9898,78.233))) * 43758.5453);
     float sigilAlpha = texture(u_sigil, sCentered + 0.5).a;
     float particles = step(dissolve * 0.98, noiseDissolve);
     float finalSigil = sigilAlpha * particles * (1.0 - dissolve);
-    col += goldLit * finalSigil * (0.78 + 0.85 * sigilFlare);
+    col += vec3(0.96, 0.78, 0.46) * finalSigil * (0.78 + 0.85 * sigilFlare);
   }
 
-  // 8. Неподвижный центральный зрачок (Vesica Piscis) с пупиллометрией и брадикардическим пульсом
-  float pupilD = 0.068 - 0.004 * p2 + 0.003 * (1.0 - breath) + 0.004 * p3 - 0.0012 * doublePulse;
-  float pupilSDF = sdVesica(p, 0.086, pupilD);
-  float insidePupil = 1.0 - smoothstep(-0.0015, 0.0015, pupilSDF);
-  float pupilAura = exp(-pow(max(pupilSDF, 0.0) / 0.034, 2.0));
-  col += bloodLit * pupilAura * (0.62 + 0.25 * troxlerFade + 0.16 * doublePulse + 0.42 * sigilFlare);
-
-  float pupilEdge = 1.0 - smoothstep(0.0008, 0.0028 + aa, abs(pupilSDF));
-  col += goldLit * pupilEdge * (0.98 + 0.02 * microGamma);
-  col = mix(col, vec3(0.0), insidePupil);
-
-
-  // Эталонная иллюстрация из исходного indeximp.html.
-  // Её пропорции сохранены; движение создаётся процедурным слоем поверх изображения.
-  float artBreath = 1.0 + 0.008 * sin(TAU * t / (breathPeriod * 1.4));
-  vec2 artUV = (screenUV - 0.5) / artBreath + 0.5;
-  const float imageAspect = 0.75; // 864 × 1152
-  float screenAspect = u_resolution.x / u_resolution.y;
-  float artVisible = 1.0;
-  if(screenAspect < imageAspect){
-    float imageHeightOnScreen = screenAspect / imageAspect;
-    artUV.y = (artUV.y - (1.0 - imageHeightOnScreen) * 0.5) / imageHeightOnScreen;
-    artVisible = step(0.0, artUV.y) * step(artUV.y, 1.0);
-  } else {
-    float imageWidthOnScreen = imageAspect / screenAspect;
-    artUV.x = (artUV.x - (1.0 - imageWidthOnScreen) * 0.5) / imageWidthOnScreen;
-    artVisible = step(0.0, artUV.x) * step(artUV.x, 1.0);
-  }
-  artUV.y = 1.0 - artUV.y;
-  vec3 artCol = texture(u_artwork, clamp(artUV, 0.0, 1.0)).rgb * artVisible;
-
-  // Три спокойных цветовых состояния: изумрудное, фиолетовое и глубокое.
-  vec3 artTint = mix(vec3(0.78, 1.00, 0.88), vec3(0.82, 0.72, 1.08), stagePurple);
-  artTint = mix(artTint, vec3(0.72, 0.66, 0.88), stageDeep * 0.62);
-  artCol *= artTint;
-  float artStrength = 0.82 - 0.12 * stageDeep;
-  col = artCol * artStrength + col * 0.58;
-
-  float vignette = 1.0 - smoothstep(0.38, 0.78, r);
-  col *= vignette;
-  col *= 0.88 + 0.12 * breath;
   col *= u_envelope;
-  col = pow(max(col, vec3(0.0)), vec3(0.90));
   outColor = vec4(col, 1.0);
 }`;
 
@@ -749,6 +596,11 @@ function draw(now){
   }
 
   const phase = Math.min(elapsed / SESSION_DURATION, 1.0);
+  let currentStage = STAGES[0];
+  for(let i=1;i<STAGES.length;i++){ if(elapsed >= STAGES[i].at) currentStage = STAGES[i]; }
+  if(stageLabel.textContent !== 'PORTA ABYSSI · ' + currentStage.name){
+    stageLabel.textContent = 'PORTA ABYSSI · ' + currentStage.name;
+  }
   let env = 1.0;
   if(elapsed < FADE_IN_SEC){
     env = elapsed / FADE_IN_SEC;
@@ -779,6 +631,7 @@ async function enter(){
   document.body.classList.add('active');
   entry.hidden = true;
   startTime = performance.now();
+  stageLabel.textContent = 'PORTA ABYSSI · I · FIXATIO';
   window.scrollTo(0, 1);
 
   await requestWakeLock();
@@ -843,6 +696,7 @@ function stop(){
 }
 
 canvas.addEventListener('click', () => { if(active) stop(); });
+stopControl.addEventListener('click', event => { event.stopPropagation(); stop(); });
 document.addEventListener('keydown', event => {
   if(event.key === 'Escape' && active){
     event.preventDefault();
