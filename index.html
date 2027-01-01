@@ -89,11 +89,11 @@ const startBtn = document.getElementById('startBtn');
 
 let width, height, dpr;
 function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    dpr = Math.min(window.devicePixelRatio || 1, 3);
     width = window.innerWidth;
     height = window.innerHeight;
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
     gl.viewport(0, 0, canvas.width, canvas.height);
 }
 window.addEventListener('resize', resize);
@@ -107,14 +107,14 @@ const vsSource = `
 `;
 
 const fsSource = `
-    precision mediump float;
+    precision highp float;
     uniform vec2 u_resolution;
     uniform float u_time;
     uniform vec2 u_tilt;
     uniform vec3 u_touch;
 
     float hash(vec2 p) {
-        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
     }
 
     float noise(vec2 p) {
@@ -131,64 +131,37 @@ const fsSource = `
     void main() {
         vec2 uv = (gl_FragCoord.xy - 0.5 * u_resolution.xy) / min(u_resolution.x, u_resolution.y);
         
-        // Дыхательный ритм (~16 сек цикл)
-        float breath = sin(u_time * 0.39) * 0.5 + 0.5;
-        
-        // Внешняя кромка отверстия закреплена на поверхности стекла экрана
-        float rim = 0.27 + breath * 0.015;
-        float rOuter = length(uv);
+        vec2 center = u_tilt * 0.25;
+        vec2 p = uv - center;
+        float dist = length(p);
 
-        // Вся плоскость экрана СНАРУЖИ дыры — абсолютный ноль (#000000)
-        if (rOuter > rim + 0.012) {
+        float breath = sin(u_time * 0.39) * 0.5 + 0.5;
+        float eventHorizon = 0.26 + breath * 0.03;
+
+        if (dist < eventHorizon) {
             gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
             return;
         }
 
-        // Параллакс: глубокое дно внутри колодца смещается при наклоне телефона
-        vec2 deepShift = u_tilt * 0.17;
-        vec2 pInner = uv - deepShift;
-        float rInner = length(pInner);
+        float edgeDist = dist - eventHorizon;
+        float angle = atan(p.y, p.x);
+        
+        float spiral = noise(vec2(angle * 3.0 + u_time * 0.2, edgeDist * 8.0 + u_time * 0.6));
+        float glow = exp(-edgeDist * (14.0 - breath * 3.0)) * (0.35 + 0.65 * spiral);
 
-        // Интерполяция координат от неподвижной кромки (rim) вглубь шахты
-        float depthRatio = smoothstep(rim, 0.04, rOuter);
-        float r = mix(rOuter, rInner, depthRatio);
-        float angle = atan(pInner.y, pInner.x);
-
-        // Глубина внутрь от кромки
-        float inwardDepth = max(rim - r, 0.0001);
-
-        // Бесконечная зеркальная перспектива внутрь ("зеркало напротив зеркала")
-        float logDepth = log(inwardDepth + 0.012) * 3.4 - u_time * 0.14;
-        float mirrorLayers = fract(logDepth);
-        float mirrorRing = smoothstep(0.0, 0.08, mirrorLayers) * smoothstep(0.32, 0.08, mirrorLayers);
-
-        // Спиральное затягивание света внутрь колодца
-        float spiral = noise(vec2(angle * 3.0 + u_time * 0.2, log(inwardDepth + 0.015) * 4.0 + u_time * 0.45));
-
-        // Тонкая кромка входа на поверхности стекла
-        float rimGlow = exp(-abs(rOuter - rim) * 75.0) * 0.38;
-
-        // Внутренние стенки шахты (затухают по мере падения в глубину)
-        float innerCore = 0.042;
-        float attenuation = smoothstep(innerCore, rim, rInner);
-        float wallGlow = (mirrorRing * 0.28 + spiral * 0.22) * attenuation * step(rOuter, rim);
-
-        // Реакция на касание: вспышка фотонов внутри, затягиваемая в бездну
         vec2 touchUV = (u_touch.xy - 0.5 * u_resolution.xy) / min(u_resolution.x, u_resolution.y);
         float touchDist = length(uv - touchUV);
-        float touchGlow = exp(-touchDist * 11.0) * u_touch.z * step(rOuter, rim);
+        float touchGlow = exp(-touchDist * 10.0) * u_touch.z;
 
-        float totalEnergy = rimGlow + wallGlow + touchGlow;
+        float totalEnergy = glow + touchGlow;
 
-        // Абсолютная чернота (#000000) на самом дне колодца и при сверхмалых значениях
-        if (rInner < innerCore || totalEnergy < 0.015) {
+        if (totalEnergy < 0.02) {
             gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
             return;
         }
 
-        // Оригинальный спектр нижнего порога излучения черного тела (глубокий темно-вишневый)
         vec3 color = vec3(
-            totalEnergy * 0.45,
+            totalEnergy * 0.42,
             pow(totalEnergy, 2.2) * 0.14,
             pow(totalEnergy, 3.5) * 0.04
         );
@@ -201,10 +174,6 @@ function createShader(gl, type, source) {
     const shader = gl.createShader(type);
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-        console.error(gl.getShaderInfoLog(shader));
-        return null;
-    }
     return shader;
 }
 
@@ -230,7 +199,6 @@ const touchLoc = gl.getUniformLocation(program, 'u_touch');
 let targetTilt = { x: 0, y: 0 };
 let currentTilt = { x: 0, y: 0 };
 let touchState = { x: 0, y: 0, intensity: 0 };
-let sensorActive = false;
 let wakeLock = null;
 
 async function requestWakeLock() {
@@ -241,14 +209,6 @@ async function requestWakeLock() {
     } catch (err) {}
 }
 
-function handleOrientation(e) {
-    if (e.gamma !== null && e.beta !== null) {
-        sensorActive = true;
-        targetTilt.x = Math.max(-1, Math.min(1, e.gamma / 30));
-        targetTilt.y = Math.max(-1, Math.min(1, (e.beta - 45) / 30));
-    }
-}
-
 function initSensors() {
     if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
         DeviceOrientationEvent.requestPermission()
@@ -257,9 +217,16 @@ function initSensors() {
                     window.addEventListener('deviceorientation', handleOrientation);
                 }
             })
-            .catch(() => {});
+            .catch(console.error);
     } else {
         window.addEventListener('deviceorientation', handleOrientation);
+    }
+}
+
+function handleOrientation(e) {
+    if (e.gamma !== null && e.beta !== null) {
+        targetTilt.x = Math.max(-1, Math.min(1, e.gamma / 30));
+        targetTilt.y = Math.max(-1, Math.min(1, (e.beta - 45) / 30));
     }
 }
 
@@ -277,17 +244,7 @@ canvas.addEventListener('touchstart', e => {
 canvas.addEventListener('touchmove', e => {
     const t = e.touches[0];
     triggerTouch(t.clientX, t.clientY);
-    if (!sensorActive) {
-        targetTilt.x = Math.max(-1, Math.min(1, ((t.clientX / width) - 0.5) * 2.0));
-        targetTilt.y = Math.max(-1, Math.min(1, (0.5 - (t.clientY / height)) * 2.0));
-    }
 }, { passive: true });
-
-canvas.addEventListener('touchend', () => {
-    if (!sensorActive) {
-        targetTilt = { x: 0, y: 0 };
-    }
-});
 
 canvas.addEventListener('mousedown', e => triggerTouch(e.clientX, e.clientY));
 
@@ -301,13 +258,13 @@ let startTime = performance.now();
 function render(now) {
     const elapsed = (now - startTime) * 0.001;
 
-    currentTilt.x += (targetTilt.x - currentTilt.x) * 0.06;
-    currentTilt.y += (targetTilt.y - currentTilt.y) * 0.06;
+    currentTilt.x += (targetTilt.x - currentTilt.x) * 0.05;
+    currentTilt.y += (targetTilt.y - currentTilt.y) * 0.05;
 
     if (touchState.intensity > 0.001) {
         touchState.intensity *= 0.94;
-        const centerX = canvas.width * 0.5 + currentTilt.x * 0.17 * Math.min(canvas.width, canvas.height);
-        const centerY = canvas.height * 0.5 + currentTilt.y * 0.17 * Math.min(canvas.width, canvas.height);
+        const centerX = canvas.width * 0.5 + currentTilt.x * 0.25 * Math.min(canvas.width, canvas.height);
+        const centerY = canvas.height * 0.5 + currentTilt.y * 0.25 * Math.min(canvas.width, canvas.height);
         touchState.x += (centerX - touchState.x) * 0.06;
         touchState.y += (centerY - touchState.y) * 0.06;
     }
