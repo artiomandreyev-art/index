@@ -81,7 +81,7 @@ html, body {
 
 /* =========================================================
    VOID MIRROR
-   Ultra-smooth liquid CCW eclipse + 0.0 OLED black sphere
+   Native Retina DPR + Sub-pixel smooth anti-aliased edge + 0.0 OLED black sphere
 ========================================================= */
 
 const canvas = document.getElementById("glcanvas");
@@ -113,7 +113,7 @@ let sessionStarted = false;
 let sessionTimer = null;
 
 /* =========================================================
-   WEBGL RESOLUTION
+   WEBGL FULL NATIVE RETINA RESOLUTION
 ========================================================= */
 
 let width = 0;
@@ -121,7 +121,8 @@ let height = 0;
 let dpr = 1;
 
 function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    // Use full native Retina DPR (up to 3.0 on iPhone) so pixels are microscopic and smooth
+    dpr = Math.min(window.devicePixelRatio || 1, 3.0);
 
     width = window.innerWidth;
     height = window.innerHeight;
@@ -221,19 +222,23 @@ float filament(vec2 p, float phase, float speed) {
 
 void main() {
 
-    vec2 uv = (
-        gl_FragCoord.xy - 0.5 * u_resolution.xy
-    ) / min(u_resolution.x, u_resolution.y);
+    float minRes = min(u_resolution.x, u_resolution.y);
+    vec2 uv = (gl_FragCoord.xy - 0.5 * u_resolution.xy) / minRes;
 
     float dist = length(uv);
 
     /*
-       1. STRICT ZERO-PIXEL OLED BLACK SPHERE (0.0, 0.0, 0.0).
+       1. STRICT ZERO-PIXEL OLED BLACK SPHERE (0.0, 0.0, 0.0) INSIDE HORIZON.
+       Everything at dist <= HORIZON is exact 0.0 (pixels physically off).
+       Right at the boundary, a 1.5-pixel sub-pixel smoothstep eliminates jagged stair-stepping.
     */
     if (dist <= HORIZON) {
         gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
+
+    float pixelWidth = 1.0 / minRes;
+    float antiAliasEdge = smoothstep(HORIZON, HORIZON + pixelWidth * 1.5, dist);
 
     vec2 fieldUV = uv - u_tilt * 0.075;
     float fieldAngle = atan(fieldUV.y, fieldUV.x);
@@ -243,7 +248,6 @@ void main() {
 
     /*
        Slow, silk-smooth meditative breathing (1 cycle every ~14 seconds).
-       Completely eliminates any fast 4-10Hz strobing or jitter.
     */
     float slowBreath = 0.5 + 0.5 * sin(u_time * 0.45);
     float smoothBreath = slowBreath * slowBreath * (3.0 - 2.0 * slowBreath);
@@ -310,7 +314,7 @@ void main() {
 
     vec2 touchUV = (
         u_touch.xy - 0.5 * u_resolution.xy
-    ) / min(u_resolution.x, u_resolution.y);
+    ) / minRes;
 
     float touchDistance = length(uv - touchUV);
     float touchWave = exp(-touchDistance * 5.5) * u_touch.z;
@@ -336,7 +340,6 @@ void main() {
 
     /*
        3. PURE CONTINUOUS LIQUID COUNTER-CLOCKWISE RIM.
-       Zero high-frequency jitter: only broad, smooth, unbroken laminar rotation.
     */
     float ccwSpin = u_time * 0.08;
     float spinAngle = coreAngle - ccwSpin;
@@ -354,7 +357,6 @@ void main() {
     float flameNoise1 = fbm(swirlCoordA - vec2(edge * 9.0, 0.0));
     float flameNoise2 = fbm(swirlCoordB - vec2(edge * 16.0, 0.0));
 
-    // Broad, smooth flowing crests gliding counter-clockwise without rapid ripples
     float wisps = sin(spinAngle * 4.0 + flameNoise1 * 3.2 - edge * 24.0);
     float secondaryWave = sin(spinAngle * 6.0 + flameNoise2 * 2.5 - edge * 36.0);
 
@@ -372,9 +374,7 @@ void main() {
     fireIntensity *= (0.94 + 0.12 * breathFactor);
 
     /*
-       4. CONTINUOUS, SEAMLESS DETACHED WISPS (NO fract() JUMPS).
-       Uses smooth overlapping sine waves so tongues glide, lift, and fade
-       with zero abrupt resets or micro-twitches.
+       4. CONTINUOUS, SEAMLESS DETACHED WISPS.
     */
     float driftPhase = edge * 55.0 - u_time * 0.55;
     float spiralTrail = spinAngle * 3.0 + flameNoise1 * 3.0 - edge * 28.0;
@@ -397,11 +397,11 @@ void main() {
 
     color += fireColor;
 
-    if (dist <= HORIZON) {
-        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
-    } else {
-        gl_FragColor = vec4(max(color, vec3(0.0)), 1.0);
-    }
+    /*
+       Apply 1.5px sub-pixel anti-aliasing exclusively OUTSIDE HORIZON.
+       Inside HORIZON (dist <= HORIZON), pixels remain strictly 0.0.
+    */
+    gl_FragColor = vec4(max(color * antiAliasEdge, vec3(0.0)), 1.0);
 }
 `;
 
@@ -787,7 +787,7 @@ startBtn.addEventListener("click", async () => {
 });
 
 /* =========================================================
-   RENDER LOOP (Smoothed monotonic delta-time)
+   RENDER LOOP
 ========================================================= */
 
 let lastFrameTime = null;
@@ -799,7 +799,6 @@ function render(now) {
         lastFrameTime = now;
     }
 
-    // Clamp delta-time to max 50ms so any background/frame spike never causes a visual jump
     const dt = Math.min((now - lastFrameTime) * 0.001, 0.05);
     lastFrameTime = now;
     smoothTime += dt;
