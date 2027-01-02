@@ -162,7 +162,7 @@ uniform vec3 u_touch;
 
 #define PI 3.14159265359
 
-const float HORIZON = 0.19;
+const float HORIZON = 0.0;
 
 float hash(vec2 p) {
     return fract(
@@ -244,7 +244,7 @@ void main() {
        No plasma, no touch light, no glow.
     */
 
-    if (dist <= 0.0) {
+    if (dist <= HORIZON) {
         gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
@@ -350,8 +350,8 @@ void main() {
     */
 
     float radialFade = smoothstep(
-        0.0,
-        0.055,
+        HORIZON,
+        HORIZON + 0.055,
         dist
     );
 
@@ -391,7 +391,7 @@ void main() {
        Preserve absolute black interior.
     */
 
-    if (dist <= 0.0) {
+    if (dist <= HORIZON) {
         color = vec3(0.0);
     }
 
