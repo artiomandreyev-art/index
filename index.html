@@ -67,68 +67,6 @@ html, body {
     text-transform: uppercase;
 }
 
-.hint {
-    margin-top: 20px;
-    max-width: 270px;
-    color: #393030;
-    font-size: 12px;
-    line-height: 1.6;
-}
-
-#controls {
-    position: fixed;
-    z-index: 5;
-    left: 0;
-    right: 0;
-    bottom: max(22px, env(safe-area-inset-bottom));
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 12px;
-    opacity: 0.48;
-    transition: opacity .4s ease;
-    pointer-events: none;
-}
-
-#controls:active,
-#controls:focus-within {
-    opacity: .9;
-}
-
-#soundBtn {
-    pointer-events: auto;
-    color: #783030;
-    background: rgba(0,0,0,.7);
-    border: 1px solid #351414;
-    border-radius: 30px;
-    padding: 9px 22px;
-    font-size: 11px;
-    letter-spacing: 2px;
-}
-
-#soundBtn:disabled {
-    opacity: .45;
-}
-
-#volume {
-    pointer-events: auto;
-    width: 150px;
-    height: 3px;
-    accent-color: #783030;
-}
-
-#timer {
-    color: #4b2929;
-    font-size: 10px;
-    letter-spacing: 2px;
-    font-variant-numeric: tabular-nums;
-}
-
-#status {
-    color: #392323;
-    font-size: 9px;
-    letter-spacing: 1px;
-}
 </style>
 </head>
 
@@ -138,28 +76,8 @@ html, body {
 
 <div id="overlay">
     <button id="startBtn">Погружение</button>
-    <div class="hint">
-        Используйте в темноте.
-        Смотрите в центр без напряжения.
-        Внешнее поле продолжает движение вокруг абсолютной пустоты.
-    </div>
 </div>
 
-<div id="controls">
-    <button id="soundBtn" disabled>ЗВУК: ВЫКЛ</button>
-
-    <input
-        id="volume"
-        type="range"
-        min="0"
-        max="0.35"
-        step="0.005"
-        value="0.18"
-    >
-
-    <div id="timer">45:00</div>
-    <div id="status">VOID MIRROR</div>
-</div>
 
 <script>
 "use strict";
@@ -173,10 +91,6 @@ html, body {
 const canvas = document.getElementById("glcanvas");
 const overlay = document.getElementById("overlay");
 const startBtn = document.getElementById("startBtn");
-const soundBtn = document.getElementById("soundBtn");
-const volumeSlider = document.getElementById("volume");
-const timerDisplay = document.getElementById("timer");
-const statusDisplay = document.getElementById("status");
 
 const gl = canvas.getContext("webgl", {
     alpha: false,
@@ -187,7 +101,7 @@ const gl = canvas.getContext("webgl", {
 });
 
 if (!gl) {
-    statusDisplay.textContent = "WEBGL NOT AVAILABLE";
+
     throw new Error("WebGL is not available");
 }
 
@@ -202,7 +116,6 @@ let sessionStartTime = 0;
 let sessionFinished = false;
 let sessionStarted = false;
 let sessionTimer = null;
-let lastTimerText = "";
 
 /* =========================================================
    WEBGL RESOLUTION
@@ -627,7 +540,7 @@ document.addEventListener("visibilitychange", async () => {
             soundEnabled &&
             audioContext.state !== "running"
         ) {
-            statusDisplay.textContent = "НАЖМИТЕ ЗВУК ДЛЯ ВОЗОБНОВЛЕНИЯ";
+
         }
     }
 });
@@ -781,7 +694,7 @@ function createAudioEngine() {
         window.AudioContext || window.webkitAudioContext;
 
     if (!AudioContextClass) {
-        statusDisplay.textContent = "AUDIO NOT AVAILABLE";
+
         return false;
     }
 
@@ -869,7 +782,7 @@ async function startAudio() {
         await audioContext.resume();
 
         if (audioContext.state !== "running") {
-            statusDisplay.textContent = "AUDIO NOT RUNNING";
+
             return;
         }
 
@@ -878,7 +791,7 @@ async function startAudio() {
         masterGain.gain.cancelScheduledValues(now);
 
         masterGain.gain.setTargetAtTime(
-            Number(volumeSlider.value),
+            0.18,
             now,
             0.35
         );
@@ -887,14 +800,8 @@ async function startAudio() {
 
         updateAudioFrequency();
 
-        soundBtn.textContent = "ЗВУК: ВКЛ";
-        statusDisplay.textContent = "AUDIO ACTIVE";
-
     } catch (error) {
         soundEnabled = false;
-
-        soundBtn.textContent = "ЗВУК: ВЫКЛ";
-        statusDisplay.textContent = "AUDIO ERROR";
 
     } finally {
         audioStarting = false;
@@ -904,7 +811,7 @@ async function startAudio() {
 function stopAudio() {
     if (!audioInitialized || !soundEnabled) {
         soundEnabled = false;
-        soundBtn.textContent = "ЗВУК: ВЫКЛ";
+
         return;
     }
 
@@ -920,59 +827,11 @@ function stopAudio() {
         0.25
     );
 
-    soundBtn.textContent = "ЗВУК: ВЫКЛ";
-    statusDisplay.textContent = "AUDIO PAUSED";
 }
-
-async function toggleAudio() {
-    if (!sessionStarted || sessionFinished) return;
-
-    if (soundEnabled) {
-        stopAudio();
-    } else {
-        await startAudio();
-    }
-}
-
-soundBtn.addEventListener("click", toggleAudio);
-
-volumeSlider.addEventListener("input", () => {
-    if (
-        !audioInitialized ||
-        !soundEnabled ||
-        audioContext.state !== "running"
-    ) {
-        return;
-    }
-
-    const now = audioContext.currentTime;
-
-    masterGain.gain.setTargetAtTime(
-        Number(volumeSlider.value),
-        now,
-        0.08
-    );
-});
 
 /* =========================================================
    45-MINUTE SESSION TIMER
 ========================================================= */
-
-function formatTime(seconds) {
-    const safeSeconds = Math.max(
-        0,
-        Math.ceil(seconds)
-    );
-
-    const minutes = Math.floor(safeSeconds / 60);
-    const remaining = safeSeconds % 60;
-
-    return (
-        String(minutes).padStart(2, "0") +
-        ":" +
-        String(remaining).padStart(2, "0")
-    );
-}
 
 function finishSession() {
     if (sessionFinished) return;
@@ -989,12 +848,6 @@ function finishSession() {
     }
 
     soundEnabled = false;
-
-    soundBtn.disabled = true;
-    soundBtn.textContent = "СЕССИЯ ЗАВЕРШЕНА";
-
-    timerDisplay.textContent = "00:00";
-    statusDisplay.textContent = "SESSION COMPLETE";
 
     if (wakeLock) {
         wakeLock.release().catch(() => {});
@@ -1014,15 +867,7 @@ function updateSessionTimer() {
         finishSession();
         return;
     }
-
-    const formatted = formatTime(remaining);
-
-    if (formatted !== lastTimerText) {
-        timerDisplay.textContent = formatted;
-        lastTimerText = formatted;
-    }
-
-    /*
+/*
        Frequency follows the same absolute session timeline.
        Switching sound off does not reset this timeline.
     */
@@ -1042,14 +887,8 @@ startBtn.addEventListener("click", async () => {
     sessionStarted = true;
     sessionStartTime = Date.now();
 
-    soundBtn.disabled = false;
-
     overlay.classList.add("hidden");
 
-    timerDisplay.textContent = "45:00";
-    lastTimerText = "45:00";
-
-    statusDisplay.textContent = "SESSION ACTIVE";
 
     /*
        Timer begins once and never restarts
@@ -1063,6 +902,7 @@ startBtn.addEventListener("click", async () => {
 
     await initSensors();
     await requestWakeLock();
+    await startAudio();
 });
 
 /* =========================================================
