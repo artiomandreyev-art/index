@@ -79,12 +79,6 @@ html, body {
 <script>
 "use strict";
 
-/* =========================================================
-   VOID MIRROR
-   Native Retina DPR + Sub-pixel smooth anti-aliased edge + 0.0 OLED black sphere
-   + Chaotic, amorphous radial Crown of Fire dissolving into pure OLED void before screen edges
-========================================================= */
-
 const canvas = document.getElementById("glcanvas");
 const overlay = document.getElementById("overlay");
 const startBtn = document.getElementById("startBtn");
@@ -101,22 +95,14 @@ if (!gl) {
     throw new Error("WebGL is not available");
 }
 
-/* =========================================================
-   SESSION SETTINGS
-========================================================= */
-
 const SESSION_DURATION = 45 * 60;
 const TRANSITION_DURATION = 45 * 60;
-const FADE_OUT_DURATION = 120; // Last 2 minutes smooth cool-down
+const FADE_OUT_DURATION = 120;
 
 let sessionStartTime = 0;
 let sessionFinished = false;
 let sessionStarted = false;
 let sessionTimer = null;
-
-/* =========================================================
-   WEBGL FULL NATIVE RETINA RESOLUTION
-========================================================= */
 
 let width = 0;
 let height = 0;
@@ -136,10 +122,6 @@ function resize() {
 
 window.addEventListener("resize", resize);
 resize();
-
-/* =========================================================
-   SHADERS
-========================================================= */
 
 const vertexShaderSource = `
 attribute vec2 a_position;
@@ -223,9 +205,6 @@ float filament(vec2 p, float phase, float speed) {
     return exp(-abs(wave) * 5.0);
 }
 
-/*
-   Aperiodic Plasma Ejection Generator (never repeats)
-*/
 float computeAperiodicProminence(float coreAngle, float edge, float time, float seed, float breathFactor) {
     float cycle1 = time * 0.05371 + seed * 1.37;
     float cycle2 = time * 0.03819 + seed * 2.71 + 4.19;
@@ -286,9 +265,6 @@ void main() {
     float dist = length(uv);
     float screenDist = length(screenUV);
 
-    /*
-       1. STRICT ZERO-PIXEL OLED BLACK SPHERE (0.0, 0.0, 0.0) INSIDE HORIZON.
-    */
     if (dist <= HORIZON) {
         gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
@@ -303,16 +279,10 @@ void main() {
 
     float edge = dist - HORIZON;
 
-    /*
-       Slow, silk-smooth meditative breathing (1 cycle every ~14 seconds).
-    */
     float slowBreath = 0.5 + 0.5 * sin(u_time * 0.45);
     float smoothBreath = slowBreath * slowBreath * (3.0 - 2.0 * slowBreath);
     float breathFactor = mix(0.5, smoothBreath, u_audioActive);
 
-    /*
-       2. OUTER DARK LAVA / PLASMA FIELD.
-    */
     vec2 p = fieldUV;
 
     float slowTime = u_time * 0.045;
@@ -393,9 +363,6 @@ void main() {
     color += bloodRed * medium * 0.52;
     color += hotRed * hot * 0.20;
 
-    /*
-       3. PURE CONTINUOUS LIQUID COUNTER-CLOCKWISE RIM.
-    */
     float ccwSpin = u_time * 0.08;
     float spinAngle = coreAngle - ccwSpin;
 
@@ -428,9 +395,6 @@ void main() {
     float fireIntensity = rimMask * (0.80 + 0.50 * flameNoise2) + coreLine * 0.90;
     fireIntensity *= (0.94 + 0.12 * breathFactor);
 
-    /*
-       4. CONTINUOUS, SEAMLESS DETACHED WISPS.
-    */
     float driftPhase = edge * 55.0 - u_time * 0.55;
     float spiralTrail = spinAngle * 3.0 + flameNoise1 * 3.0 - edge * 28.0;
 
@@ -452,9 +416,6 @@ void main() {
 
     color += fireColor;
 
-    /*
-       5. SUBTLE LIVING SOLAR CORONA (PEARLESCENT & WARM RADIATING WISPS).
-    */
     vec2 coronaDir = vec2(cos(coreAngle), sin(coreAngle));
     float coronaDrift = u_time * 0.12;
     float coronaSway = sin(u_time * 0.28 + coreAngle * 3.0) * 0.14;
@@ -476,20 +437,11 @@ void main() {
 
     color += coronaColor * coronaIntensity * 0.16;
 
-    /*
-       6. APERIODIC, NEVER-REPEATING PLASMA EJECTIONS & MAGNETIC PROMINENCES.
-    */
     float promIntensity = computeAperiodicProminence(coreAngle, edge, u_time, u_seed, breathFactor);
     vec3 promColor = mix(vec3(0.98, 0.22, 0.03), vec3(1.0, 0.64, 0.24), clamp(promIntensity * 1.4, 0.0, 1.0));
 
     color += promColor * promIntensity;
 
-    /*
-       7. DEEP VOLUMETRIC SPACE ABYSS & CHAOTIC, AMORPHOUS CROWN-OF-FIRE PORTAL DISSOLUTION.
-       The outer plasma and space volume spread outward in irregular, organic lobes and filaments
-       that dissolve completely into 0.000 OLED black well inside the phone's narrow width (dist < 0.50),
-       so the phone frame NEVER clips it into a rectangle—it floats like an independent portal in a dark room.
-    */
     float einsteinRadius = HORIZON * 0.65;
     float lensFactor = 1.0 - (einsteinRadius * einsteinRadius) / max(dist * dist, HORIZON * HORIZON);
 
@@ -516,44 +468,29 @@ void main() {
     color *= sphereOcclusion;
     color += (deepAbyssColor + midAbyssColor + tunnelGlow + nearDepthHaze) * (0.88 + 0.24 * breathFactor);
 
-    // Purely radial, chaotic organic crown-of-fire boundary (completely independent of phone screen rectangle):
-    // In aspect-normalized `uv`, the narrowest phone side is at `dist = 0.50` (while HORIZON is `0.31`).
-    // By sculpting irregular, evolving fire/plasma petals whose outer tips dissolve completely before `dist = 0.495`,
-    // the phone NEVER cuts off the glow—it floats organically in mid-air in a dark room.
     vec2 dir = uv / max(dist, 0.0001);
     float lobeNoiseA = fbm(dir * 2.6 + vec2(u_time * 0.032, -u_time * 0.024) + u_seed * 0.37);
     float lobeNoiseB = fbm(dir * 5.4 - vec2(u_time * 0.045, u_time * 0.038) + vec2(3.7, 8.1));
     float lobeNoiseC = fbm(dir * 10.5 + vec2(u_time * 0.06, u_time * 0.05));
 
-    // Chaotic outward reach of each irregular plasma petal (ranges organically between dist 0.365 and 0.488)
     float chaosReach = 0.365
         + lobeNoiseA * 0.082
         + lobeNoiseB * 0.032
         + (lobeNoiseC - 0.5) * 0.018
         + 0.008 * breathFactor;
 
-    // Hard safety cap strictly inside 0.492 so even the longest chaotic tongue never touches the left/right screen edge (0.50)
     float maxSafeRadius = min(0.492, chaosReach);
     float innerStart = max(HORIZON + 0.015, maxSafeRadius - (0.075 + 0.045 * lobeNoiseB));
 
     float portalCrownMask = 1.0 - smoothstep(innerStart, maxSafeRadius, dist);
-    // Smooth cubic-quintic falloff into absolute 0.000 OLED black
     portalCrownMask = portalCrownMask * portalCrownMask * (3.0 - 2.0 * portalCrownMask);
 
     color *= portalCrownMask;
-
-    /*
-       8. END-OF-SESSION SMOOTH COOL-DOWN INTO OLED BLACKNESS.
-    */
     color *= u_sessionFade;
 
     gl_FragColor = vec4(max(color * antiAliasEdge, vec3(0.0)), 1.0);
 }
 `;
-
-/* =========================================================
-   SHADER COMPILATION
-========================================================= */
 
 function compileShader(type, source) {
     const shader = gl.createShader(type);
@@ -585,10 +522,6 @@ if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
 }
 
 gl.useProgram(program);
-
-/* =========================================================
-   FULLSCREEN GEOMETRY
-========================================================= */
 
 const buffer = gl.createBuffer();
 
@@ -622,10 +555,6 @@ const sessionFadeLocation = gl.getUniformLocation(program, "u_sessionFade");
 
 const SESSION_SEED = (Math.random() * 97.0) + ((Date.now() % 100000) * 0.0013);
 
-/* =========================================================
-   MOTION / TOUCH / DEVICE ORIENTATION
-========================================================= */
-
 let targetTilt = { x: 0, y: 0 };
 let currentTilt = { x: 0, y: 0 };
 
@@ -643,7 +572,6 @@ async function requestWakeLock() {
             wakeLock = await navigator.wakeLock.request("screen");
         }
     } catch (error) {
-        // Wake Lock may be unavailable.
     }
 }
 
@@ -679,7 +607,6 @@ async function initSensors() {
             window.addEventListener("deviceorientation", handleOrientation);
         }
     } catch (error) {
-        // Touch interaction remains available.
     }
 }
 
@@ -706,12 +633,6 @@ canvas.addEventListener("touchmove", event => {
 canvas.addEventListener("mousedown", event => {
     triggerTouch(event.clientX, event.clientY);
 });
-
-/* =========================================================
-   AUDIO ENGINE
-   55 Hz bass + binaural difference 10 -> 4 Hz
-   + Subtle, Non-Repeating Spatial NASA Plasma Soundscape
-========================================================= */
 
 let audioContext = null;
 let masterGain = null;
@@ -749,13 +670,13 @@ let audioInitialized = false;
 let audioStarting = false;
 
 const HARMONIC_55HZ_SERIES = [
-    110,  // 2nd harmonic (A2)
-    165,  // 3rd harmonic (E3)
-    220,  // 4th harmonic (A3)
-    275,  // 5th harmonic (C#4)
-    330,  // 6th harmonic (E4)
-    440,  // 8th harmonic (A4)
-    495   // 9th harmonic (B4)
+    110,
+    165,
+    220,
+    275,
+    330,
+    440,
+    495
 ];
 
 function smoothstep01(value) {
@@ -771,7 +692,7 @@ function getSessionProgress() {
 
 function getBeatFrequency() {
     const smooth = smoothstep01(getSessionProgress());
-    return 10 - 6 * smooth; // 10 Hz Alpha -> 4 Hz Theta
+    return 10 - 6 * smooth;
 }
 
 function getSessionFadeFactor() {
@@ -1180,10 +1101,6 @@ function stopAudio() {
     masterGain.gain.setTargetAtTime(0.0001, now, 0.25);
 }
 
-/* =========================================================
-   45-MINUTE SESSION TIMER
-========================================================= */
-
 function finishSession() {
     if (sessionFinished) return;
 
@@ -1222,10 +1139,6 @@ function updateSessionTimer() {
     }
 }
 
-/* =========================================================
-   START SESSION
-========================================================= */
-
 startBtn.addEventListener("click", async () => {
     if (sessionStarted || sessionFinished) return;
 
@@ -1240,10 +1153,6 @@ startBtn.addEventListener("click", async () => {
     await requestWakeLock();
     await startAudio();
 });
-
-/* =========================================================
-   RENDER LOOP
-========================================================= */
 
 let lastFrameTime = null;
 let smoothTime = 0;
@@ -1316,10 +1225,6 @@ function render(now) {
 }
 
 requestAnimationFrame(render);
-
-/* =========================================================
-   RESIZE / RECOVERY
-========================================================= */
 
 window.addEventListener("pageshow", () => {
     resize();
