@@ -79,47 +79,40 @@ html, body {
 <script>
 "use strict";
 
-/* =========================================================
-   VOID MIRROR
-   Tuned for iPhone 13 Pro Max (19.5:9 OLED Super Retina XDR)
-   + Wide chaotic Crown of Fire spreading outward & dissolving organically before screen edges
-   + 0.0 OLED black sphere + Aperiodic prominences + Spatial NASA soundscape
-========================================================= */
+var canvas = document.getElementById("glcanvas");
+var overlay = document.getElementById("overlay");
+var startBtn = document.getElementById("startBtn");
 
-const canvas = document.getElementById("glcanvas");
-const overlay = document.getElementById("overlay");
-const startBtn = document.getElementById("startBtn");
-
-const gl = canvas.getContext("webgl", {
+var gl = canvas.getContext("webgl", {
     alpha: false,
     antialias: false,
     depth: false,
     stencil: false,
     powerPreference: "high-performance"
-});
+}) || canvas.getContext("experimental-webgl");
 
 if (!gl) {
     throw new Error("WebGL is not available");
 }
 
-const SESSION_DURATION = 45 * 60;
-const TRANSITION_DURATION = 45 * 60;
-const FADE_OUT_DURATION = 120;
+var SESSION_DURATION = 45 * 60;
+var TRANSITION_DURATION = 45 * 60;
+var FADE_OUT_DURATION = 120;
 
-let sessionStartTime = 0;
-let sessionFinished = false;
-let sessionStarted = false;
-let sessionTimer = null;
+var sessionStartTime = 0;
+var sessionFinished = false;
+var sessionStarted = false;
+var sessionTimer = null;
 
-let width = 0;
-let height = 0;
-let dpr = 1;
+var width = 0;
+var height = 0;
+var dpr = 1;
 
 function resize() {
     dpr = Math.min(window.devicePixelRatio || 1, 3.0);
 
-    width = window.innerWidth;
-    height = window.innerHeight;
+    width = window.innerWidth || document.documentElement.clientWidth || 390;
+    height = window.innerHeight || document.documentElement.clientHeight || 844;
 
     canvas.width = Math.max(1, Math.floor(width * dpr));
     canvas.height = Math.max(1, Math.floor(height * dpr));
@@ -130,445 +123,244 @@ function resize() {
 window.addEventListener("resize", resize);
 resize();
 
-const vertexShaderSource = `
-attribute vec2 a_position;
-
-void main() {
-    gl_Position = vec4(a_position, 0.0, 1.0);
-}
-`;
-
-const fragmentShaderSource = `
-precision highp float;
-
-uniform vec2 u_resolution;
-uniform float u_time;
-uniform float u_seed;
-uniform vec2 u_tilt;
-uniform vec3 u_touch;
-uniform float u_audioActive;
-uniform float u_sessionFade;
-
-#define PI 3.14159265359
-
-/*
-   HORIZON = 0.255 gives generous wide breathing room on iPhone 13 Pro Max (aspect ~19.5:9)
-   so chaotic flame plumes can spread wide around the black sun before dissolving into 0.0 OLED black.
-*/
-const float HORIZON = 0.255;
-
-float hash(vec2 p) {
-    return fract(
-        sin(dot(p, vec2(127.1, 311.7)))
-        * 43758.5453123
-    );
-}
-
-float noise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-
-    f = f * f * (3.0 - 2.0 * f);
-
-    float a = hash(i);
-    float b = hash(i + vec2(1.0, 0.0));
-    float c = hash(i + vec2(0.0, 1.0));
-    float d = hash(i + vec2(1.0, 1.0));
-
-    return mix(
-        mix(a, b, f.x),
-        mix(c, d, f.x),
-        f.y
-    );
-}
-
-float fbm(vec2 p) {
-    float value = 0.0;
-    float amplitude = 0.5;
-
-    for (int i = 0; i < 5; i++) {
-        value += amplitude * noise(p);
-        p = p * 2.03 + vec2(17.1, 9.2);
-        amplitude *= 0.5;
-    }
-
-    return value;
-}
-
-float filament(vec2 p, float phase, float speed) {
-    float n1 = fbm(
-        p * vec2(2.4, 5.2)
-        + vec2(phase, u_time * speed)
-    );
-
-    float n2 = fbm(
-        p * vec2(4.0, 2.0)
-        - vec2(u_time * speed * 0.4, phase)
-    );
-
-    float wave = sin(
-        p.y * 19.0
-        + n1 * 8.0
-        + n2 * 5.0
-        + phase
-    );
-
-    return exp(-abs(wave) * 5.0);
-}
-
-/*
-   Aperiodic Plasma Ejection Generator (never repeats)
-*/
-float computeAperiodicProminence(float coreAngle, float edge, float time, float seed, float breathFactor) {
-    float cycle1 = time * 0.05371 + seed * 1.37;
-    float cycle2 = time * 0.03819 + seed * 2.71 + 4.19;
-    float cycle3 = time * 0.02413 + seed * 4.13 + 9.83;
-
-    float idx1 = floor(cycle1);
-    float ph1  = fract(cycle1);
-    float env1 = pow(max(0.0, sin(ph1 * PI)), 2.4);
-
-    float idx2 = floor(cycle2);
-    float ph2  = fract(cycle2);
-    float env2 = pow(max(0.0, sin(ph2 * PI)), 2.8);
-
-    float idx3 = floor(cycle3);
-    float ph3  = fract(cycle3);
-    float env3 = pow(max(0.0, sin(ph3 * PI)), 3.1);
-
-    float ang1 = fract(idx1 * 0.61803398875 + seed * 0.317) * 2.0 * PI - PI;
-    float ang2 = fract(idx2 * 0.75487766624 + seed * 0.733) * 2.0 * PI - PI;
-    float ang3 = fract(idx3 * 0.56984029099 + seed * 0.191) * 2.0 * PI - PI;
-
-    float dAng1 = atan(sin(coreAngle - ang1), cos(coreAngle - ang1));
-    float span1 = 0.09 + 0.08 * hash(vec2(idx1, seed + 1.1));
-    float skew1 = (hash(vec2(idx1, seed + 2.3)) - 0.5) * 0.05 * ph1;
-    float arch1 = cos(clamp((dAng1 - skew1) / span1, -1.0, 1.0) * PI * 0.5);
-    float h1 = (0.004 + (0.018 + 0.018 * hash(vec2(idx1, seed + 3.7))) * env1) * pow(max(0.0, arch1), 1.35);
-    float warp1 = (fbm(vec2(dAng1 * 16.0 + idx1, time * 0.45 - edge * 20.0)) - 0.5) * 0.0045;
-    float mask1 = exp(-abs(edge - (h1 + warp1)) * 390.0) * step(abs(dAng1 - skew1), span1);
-
-    float dAng2 = atan(sin(coreAngle - ang2), cos(coreAngle - ang2));
-    float span2 = 0.05 + 0.06 * hash(vec2(idx2, seed + 5.2));
-    float bend2 = (hash(vec2(idx2, seed + 6.4)) - 0.5) * 3.2;
-    float jetCurve = dAng2 + bend2 * edge * edge * 18.0;
-    float jetLen = (0.012 + 0.032 * hash(vec2(idx2, seed + 7.9))) * env2;
-    float jetProfile = exp(-abs(jetCurve) / max(0.006, span2 * (1.0 - edge / max(0.01, jetLen * 1.4))));
-    float jetNoise = fbm(vec2(coreAngle * 9.0 + idx2, edge * 35.0 - time * 0.8));
-    float mask2 = jetProfile * smoothstep(0.0, 0.004, edge) * exp(-edge / max(0.003, jetLen)) * (0.5 + 0.8 * jetNoise);
-
-    float dAng3 = atan(sin(coreAngle - ang3), cos(coreAngle - ang3));
-    float span3 = 0.14 + 0.09 * hash(vec2(idx3, seed + 8.5));
-    float arch3 = cos(clamp(dAng3 / span3, -1.0, 1.0) * PI * 0.5);
-    float h3 = (0.006 + 0.026 * env3) * pow(max(0.0, arch3), 1.6);
-    float fil3 = sin(dAng3 * 45.0 + fbm(vec2(idx3, time * 0.5)) * 6.28);
-    float mask3 = exp(-abs(edge - h3) * 320.0) * step(abs(dAng3), span3) * (0.65 + 0.35 * fil3);
-
-    float total = (mask1 * env1 * 0.58 + mask2 * env2 * 0.65 + mask3 * env3 * 0.45);
-    return total * (0.80 + 0.35 * breathFactor);
-}
-
-void main() {
-
-    float minRes = min(u_resolution.x, u_resolution.y);
-    float maxRes = max(u_resolution.x, u_resolution.y);
-
-    vec2 uv = (gl_FragCoord.xy - 0.5 * u_resolution.xy) / minRes;
-    vec2 screenUV = (gl_FragCoord.xy - 0.5 * u_resolution.xy) / maxRes;
-    // Half-extents of the physical viewport in `uv` units (on iPhone 13 Pro Max: X = 0.50, Y ≈ 1.08)
-    vec2 halfBounds = 0.5 * u_resolution.xy / minRes;
-
-    float dist = length(uv);
-    float screenDist = length(screenUV);
-
-    /*
-       1. STRICT ZERO-PIXEL OLED BLACK SPHERE (0.0, 0.0, 0.0) INSIDE HORIZON.
-    */
-    if (dist <= HORIZON) {
-        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
-        return;
-    }
-
-    float pixelWidth = 1.0 / minRes;
-    float antiAliasEdge = smoothstep(HORIZON, HORIZON + pixelWidth * 1.5, dist);
-
-    vec2 fieldUV = uv - u_tilt * 0.075;
-    float fieldAngle = atan(fieldUV.y, fieldUV.x);
-    float coreAngle = atan(uv.y, uv.x);
-
-    float edge = dist - HORIZON;
-
-    /*
-       Slow, silk-smooth meditative breathing (1 cycle every ~14 seconds).
-    */
-    float slowBreath = 0.5 + 0.5 * sin(u_time * 0.45);
-    float smoothBreath = slowBreath * slowBreath * (3.0 - 2.0 * slowBreath);
-    float breathFactor = mix(0.5, smoothBreath, u_audioActive);
-
-    /*
-       2. OUTER DARK LAVA / PLASMA FIELD.
-    */
-    vec2 p = fieldUV;
-
-    float slowTime = u_time * 0.045;
-    float flowTime = u_time * 0.075;
-
-    float broadNoise = fbm(
-        p * 3.2
-        + vec2(slowTime, -slowTime * 0.7)
-    );
-
-    float cloudNoise = fbm(
-        p * 6.0
-        + vec2(-flowTime, flowTime * 0.45)
-    );
-
-    float detailNoise = fbm(
-        p * 13.0
-        + vec2(flowTime * 0.6, -flowTime)
-    );
-
-    float spiralA = sin(
-        fieldAngle * 3.0
-        - u_time * 0.07
-        + broadNoise * 5.0
-        + edge * 13.0
-    );
-
-    float spiralB = sin(
-        fieldAngle * 5.0
-        + u_time * 0.045
-        + cloudNoise * 4.0
-        - edge * 17.0
-    );
-
-    float ribbonA = exp(-abs(spiralA) * 3.5);
-    float ribbonB = exp(-abs(spiralB) * 4.2);
-
-    float f1 = filament(p, 0.0, 0.06);
-    float f2 = filament(p.yx, 2.1, -0.045);
-    float f3 = filament(p * 1.4, 4.3, 0.035);
-
-    float plasma =
-        ribbonA * 0.34 +
-        ribbonB * 0.22 +
-        f1 * 0.16 +
-        f2 * 0.13 +
-        f3 * 0.10;
-
-    float innerHaze = exp(-edge * 3.6);
-    float middleHaze = exp(-edge * 1.05);
-
-    float cloud = mix(broadNoise, cloudNoise, 0.55);
-
-    float haze = innerHaze * (0.14 + cloud * 0.26);
-    haze += middleHaze * (0.045 + detailNoise * 0.072);
-
-    vec2 touchUV = (
-        u_touch.xy - 0.5 * u_resolution.xy
-    ) / minRes;
-
-    float touchDistance = length(uv - touchUV);
-    float touchWave = exp(-touchDistance * 5.5) * u_touch.z;
-
-    plasma += touchWave * 0.12;
-
-    float radialFade = smoothstep(HORIZON, HORIZON + 0.035, dist);
-    float energy = (plasma * 0.50 + haze * 0.80) * radialFade;
-    energy = max(energy, 0.0);
-
-    vec3 deepRed = vec3(0.105, 0.0028, 0.0015);
-    vec3 bloodRed = vec3(0.35, 0.009, 0.003);
-    vec3 hotRed = vec3(0.66, 0.028, 0.006);
-
-    float hot = smoothstep(0.34, 0.76, energy);
-    float medium = smoothstep(0.09, 0.46, energy);
-
-    vec3 color = deepRed * energy * 1.75;
-    color += bloodRed * medium * 0.55;
-    color += hotRed * hot * 0.22;
-
-    /*
-       3. PURE CONTINUOUS LIQUID COUNTER-CLOCKWISE RIM.
-    */
-    float ccwSpin = u_time * 0.08;
-    float spinAngle = coreAngle - ccwSpin;
-
-    vec2 swirlCoordA = vec2(
-        cos(spinAngle),
-        sin(spinAngle)
-    ) * 2.2;
-
-    vec2 swirlCoordB = vec2(
-        cos(spinAngle * 2.0 + 1.7),
-        sin(spinAngle * 2.0 + 1.7)
-    ) * 3.8;
-
-    float flameNoise1 = fbm(swirlCoordA - vec2(edge * 9.0, 0.0));
-    float flameNoise2 = fbm(swirlCoordB - vec2(edge * 16.0, 0.0));
-
-    float wisps = sin(spinAngle * 4.0 + flameNoise1 * 3.2 - edge * 24.0);
-    float secondaryWave = sin(spinAngle * 6.0 + flameNoise2 * 2.5 - edge * 36.0);
-
-    float flameReach = 0.0055
-        + flameNoise1 * 0.0095
-        + (0.5 + 0.5 * wisps) * 0.0045 * flameNoise2
-        + (0.5 + 0.5 * secondaryWave) * 0.0020;
-
-    flameReach *= (0.95 + 0.10 * breathFactor);
-
-    float rimMask = exp(-edge / max(0.002, flameReach));
-    float coreLine = exp(-edge * 230.0);
-
-    float fireIntensity = rimMask * (0.80 + 0.50 * flameNoise2) + coreLine * 0.90;
-    fireIntensity *= (0.94 + 0.12 * breathFactor);
-
-    /*
-       4. CONTINUOUS, SEAMLESS DETACHED WISPS.
-    */
-    float driftPhase = edge * 55.0 - u_time * 0.55;
-    float spiralTrail = spinAngle * 3.0 + flameNoise1 * 3.0 - edge * 28.0;
-
-    float wispBand = smoothstep(0.004, 0.018, edge) * exp(-edge * 42.0);
-    float wispWave = pow(max(0.0, sin(driftPhase + sin(spinAngle * 2.0) * 1.5)), 4.0);
-    float wispAngularGate = pow(max(0.0, sin(spiralTrail)), 3.0) * smoothstep(0.45, 0.78, flameNoise2);
-
-    float detachedTongue = wispBand * wispWave * wispAngularGate * 0.65;
-
-    fireIntensity += detachedTongue;
-
-    vec3 rimCrimson = vec3(0.55, 0.015, 0.002);
-    vec3 rimLava    = vec3(0.95, 0.16, 0.012);
-    vec3 rimGold    = vec3(1.00, 0.48, 0.05);
-
-    vec3 fireColor = rimCrimson * fireIntensity * 1.4;
-    fireColor += rimLava * smoothstep(0.25, 0.95, fireIntensity) * 1.15;
-    fireColor += rimGold * smoothstep(0.75, 1.55, fireIntensity) * 0.85;
-
-    color += fireColor;
-
-    /*
-       5. SUBTLE LIVING SOLAR CORONA (PEARLESCENT & WARM RADIATING WISPS).
-    */
-    vec2 coronaDir = vec2(cos(coreAngle), sin(coreAngle));
-    float coronaDrift = u_time * 0.12;
-    float coronaSway = sin(u_time * 0.28 + coreAngle * 3.0) * 0.14;
-
-    vec2 rayCoord = vec2(cos(coreAngle + coronaSway), sin(coreAngle + coronaSway));
-
-    float fineRays = fbm(rayCoord * 14.0 - coronaDir * (edge * 3.5 - coronaDrift));
-    float broadRays = fbm(rayCoord * 5.5 - coronaDir * (edge * 2.0 - coronaDrift * 0.6) + vec2(4.2, 8.7));
-
-    float rayStructure = pow(max(0.0, fineRays * 0.65 + broadRays * 0.35), 2.3);
-    float coronaReach = 0.095 + 0.042 * broadRays + 0.016 * breathFactor;
-    float coronaDecay = exp(-edge / coronaReach) * smoothstep(0.0, 0.006, edge);
-
-    float coronaIntensity = rayStructure * coronaDecay * (0.85 + 0.30 * breathFactor);
-
-    vec3 pearlGlow = vec3(0.92, 0.78, 0.68);
-    vec3 warmCorona = vec3(0.95, 0.42, 0.14);
-    vec3 coronaColor = mix(pearlGlow, warmCorona, exp(-edge * 26.0));
-
-    color += coronaColor * coronaIntensity * 0.17;
-
-    /*
-       6. APERIODIC, NEVER-REPEATING PLASMA EJECTIONS & MAGNETIC PROMINENCES.
-    */
-    float promIntensity = computeAperiodicProminence(coreAngle, edge, u_time, u_seed, breathFactor);
-    vec3 promColor = mix(vec3(0.98, 0.22, 0.03), vec3(1.0, 0.64, 0.24), clamp(promIntensity * 1.4, 0.0, 1.0));
-
-    color += promColor * promIntensity;
-
-    /*
-       7. WIDE CHAOTIC CROWN OF FIRE & VOLUMETRIC SPACE PORTAL (IPHONE 13 PRO MAX ADAPTIVE).
-       Spreads wide in chaotic, undulating flame plumes across the tall 19.5:9 OLED display,
-       while guaranteeing every plume dissolves cleanly into 0.000 OLED black strictly before
-       touching the left/right (halfBounds.x = 0.50) or top/bottom (halfBounds.y ≈ 1.08) edges.
-    */
-    float einsteinRadius = HORIZON * 0.65;
-    float lensFactor = 1.0 - (einsteinRadius * einsteinRadius) / max(dist * dist, HORIZON * HORIZON);
-
-    float radialLog = log(max(dist / HORIZON, 1.0001));
-    vec2 tunnelCoord = vec2(coreAngle / PI, radialLog * 1.85);
-
-    vec2 deepPlane = screenUV * (0.72 + 0.28 * lensFactor) - u_tilt * 0.02;
-    vec2 midPlane  = screenUV * (0.95 + 0.15 * lensFactor) - u_tilt * 0.055;
-    vec2 nearPlane = uv * 1.12 - u_tilt * 0.11;
-
-    float deepAbyssGas = fbm(deepPlane * 2.2 + vec2(u_time * 0.011, -u_time * 0.008) + u_seed * 0.1);
-    float midAbyssGas  = fbm(midPlane * 3.8 - vec2(u_time * 0.018, u_time * 0.013) + vec2(7.4, 3.1));
-    float tunnelFolds  = fbm(tunnelCoord * vec2(3.0, 2.2) + vec2(u_time * 0.015, -u_time * 0.022));
-    float nearWisps    = fbm(nearPlane * 5.2 + vec2(-u_time * 0.025, u_time * 0.019));
-
-    float sphereOcclusion = mix(0.58, 1.0, smoothstep(HORIZON, HORIZON + 0.065, dist));
-    float radialDepthGradient = smoothstep(HORIZON, HORIZON + 0.45, dist);
-
-    vec3 deepAbyssColor = vec3(0.056, 0.006, 0.014) * deepAbyssGas * (0.55 + 0.45 * radialDepthGradient);
-    vec3 midAbyssColor  = vec3(0.088, 0.007, 0.009) * pow(midAbyssGas, 1.6);
-    vec3 tunnelGlow     = vec3(0.068, 0.005, 0.011) * pow(tunnelFolds, 1.75) * smoothstep(HORIZON + 0.01, 0.72, dist);
-    vec3 nearDepthHaze  = vec3(0.048, 0.004, 0.005) * pow(nearWisps, 2.0);
-
-    color *= sphereOcclusion;
-    color += (deepAbyssColor + midAbyssColor + tunnelGlow + nearDepthHaze) * (0.88 + 0.24 * breathFactor);
-
-    // Chaotic outward-streaming Crown of Fire tongues
-    vec2 dir = uv / max(dist, 0.0001);
-
-    // Direction-dependent maximum safe radius before reaching physical iPhone 13 Pro Max screen borders:
-    // Ray-box intersection to the viewport boundary, scaled by 0.96 so NO flame ever touches the glass edge.
-    vec2 absDir = max(abs(dir), vec2(0.0001));
-    float distToScreenEdge = min(halfBounds.x / absDir.x, halfBounds.y / absDir.y);
-    float safeViewportLimit = distToScreenEdge * 0.96;
-
-    // Multi-octave chaotic flame plume turbulence (creates wide, organic, non-uniform tongues of fire)
-    float plumeMacro = fbm(dir * 2.2 + vec2(u_time * 0.034, -u_time * 0.026) + u_seed * 0.37);
-    float plumeMeso  = fbm(dir * 4.8 - vec2(u_time * 0.052, u_time * 0.041) + vec2(3.7, 8.1));
-    float plumeMicro = fbm(dir * 11.0 + vec2(u_time * 0.075, u_time * 0.062) - vec2(edge * 4.5, 0.0));
-
-    // Wide organic spread: stretches generously up & down on the tall 19.5:9 screen while staying safely inside left/right edges
-    float screenCapacityRatio = clamp((safeViewportLimit - HORIZON) / 0.55, 0.36, 1.35);
-
-    float baseSpread = HORIZON + 0.065 * screenCapacityRatio;
-    float chaoticReach = baseSpread
-        + (0.165 * plumeMacro + 0.075 * plumeMeso + 0.032 * (plumeMicro - 0.35)) * screenCapacityRatio
-        + 0.012 * breathFactor;
-
-    // Clamp strictly inside safeViewportLimit so the iPhone 13 Pro Max border NEVER cuts a flame tongue
-    float maxFlameRadius = min(safeViewportLimit, chaoticReach);
-
-    // Soft, feathery flame dissolution zone (each tongue tapers out into wisps before hitting 0.0 OLED black)
-    float featherWidth = (0.105 + 0.065 * plumeMeso) * screenCapacityRatio;
-    float innerStart = max(HORIZON + 0.012, maxFlameRadius - featherWidth);
-
-    float crownFlameMask = 1.0 - smoothstep(innerStart, maxFlameRadius, dist);
-    // Modulate the outer feather with fine flame filaments so the edge breaks into wispy fire tendrils
-    float tendrilBreakup = mix(1.0, smoothstep(0.22, 0.78, plumeMicro * 0.7 + plumeMeso * 0.3), smoothstep(innerStart, maxFlameRadius, dist));
-    crownFlameMask *= tendrilBreakup;
-    crownFlameMask = crownFlameMask * crownFlameMask * (3.0 - 2.0 * crownFlameMask);
-
-    // Subtle fiery ember glow along the outer chaotic flame tendrils
-    float outerFlameRim = smoothstep(innerStart - 0.03, maxFlameRadius - 0.015, dist) * crownFlameMask * plumeMicro;
-    color += vec3(0.28, 0.014, 0.002) * outerFlameRim * 0.55;
-
-    color *= crownFlameMask;
-
-    /*
-       8. END-OF-SESSION SMOOTH COOL-DOWN INTO OLED BLACKNESS.
-    */
-    color *= u_sessionFade;
-
-    gl_FragColor = vec4(max(color * antiAliasEdge, vec3(0.0)), 1.0);
-}
-`;
+var vertexShaderSource = [
+    "attribute vec2 a_position;",
+    "void main() {",
+    "    gl_Position = vec4(a_position, 0.0, 1.0);",
+    "}"
+].join("\n");
+
+var fragmentShaderSource = [
+    "precision highp float;",
+    "uniform vec2 u_resolution;",
+    "uniform float u_time;",
+    "uniform float u_seed;",
+    "uniform vec2 u_tilt;",
+    "uniform vec3 u_touch;",
+    "uniform float u_audioActive;",
+    "uniform float u_sessionFade;",
+    "#define PI 3.14159265359",
+    "const float HORIZON = 0.255;",
+    "float hash(vec2 p) {",
+    "    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);",
+    "}",
+    "float noise(vec2 p) {",
+    "    vec2 i = floor(p);",
+    "    vec2 f = fract(p);",
+    "    f = f * f * (3.0 - 2.0 * f);",
+    "    float a = hash(i);",
+    "    float b = hash(i + vec2(1.0, 0.0));",
+    "    float c = hash(i + vec2(0.0, 1.0));",
+    "    float d = hash(i + vec2(1.0, 1.0));",
+    "    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);",
+    "}",
+    "float fbm(vec2 p) {",
+    "    float value = 0.0;",
+    "    float amplitude = 0.5;",
+    "    for (int i = 0; i < 5; i++) {",
+    "        value += amplitude * noise(p);",
+    "        p = p * 2.03 + vec2(17.1, 9.2);",
+    "        amplitude *= 0.5;",
+    "    }",
+    "    return value;",
+    "}",
+    "float filament(vec2 p, float phase, float speed) {",
+    "    float n1 = fbm(p * vec2(2.4, 5.2) + vec2(phase, u_time * speed));",
+    "    float n2 = fbm(p * vec2(4.0, 2.0) - vec2(u_time * speed * 0.4, phase));",
+    "    float wave = sin(p.y * 19.0 + n1 * 8.0 + n2 * 5.0 + phase);",
+    "    return exp(-abs(wave) * 5.0);",
+    "}",
+    "float computeAperiodicProminence(float coreAngle, float edge, float time, float seed, float breathFactor) {",
+    "    float cycle1 = time * 0.05371 + seed * 1.37;",
+    "    float cycle2 = time * 0.03819 + seed * 2.71 + 4.19;",
+    "    float cycle3 = time * 0.02413 + seed * 4.13 + 9.83;",
+    "    float idx1 = floor(cycle1);",
+    "    float ph1  = fract(cycle1);",
+    "    float env1 = pow(max(0.0, sin(ph1 * PI)), 2.4);",
+    "    float idx2 = floor(cycle2);",
+    "    float ph2  = fract(cycle2);",
+    "    float env2 = pow(max(0.0, sin(ph2 * PI)), 2.8);",
+    "    float idx3 = floor(cycle3);",
+    "    float ph3  = fract(cycle3);",
+    "    float env3 = pow(max(0.0, sin(ph3 * PI)), 3.1);",
+    "    float ang1 = fract(idx1 * 0.61803398875 + seed * 0.317) * 2.0 * PI - PI;",
+    "    float ang2 = fract(idx2 * 0.75487766624 + seed * 0.733) * 2.0 * PI - PI;",
+    "    float ang3 = fract(idx3 * 0.56984029099 + seed * 0.191) * 2.0 * PI - PI;",
+    "    float dAng1 = atan(sin(coreAngle - ang1), cos(coreAngle - ang1));",
+    "    float span1 = 0.09 + 0.08 * hash(vec2(idx1, seed + 1.1));",
+    "    float skew1 = (hash(vec2(idx1, seed + 2.3)) - 0.5) * 0.05 * ph1;",
+    "    float arch1 = cos(clamp((dAng1 - skew1) / span1, -1.0, 1.0) * PI * 0.5);",
+    "    float h1 = (0.004 + (0.018 + 0.018 * hash(vec2(idx1, seed + 3.7))) * env1) * pow(max(0.0, arch1), 1.35);",
+    "    float warp1 = (fbm(vec2(dAng1 * 16.0 + idx1, time * 0.45 - edge * 20.0)) - 0.5) * 0.0045;",
+    "    float mask1 = exp(-abs(edge - (h1 + warp1)) * 390.0) * step(abs(dAng1 - skew1), span1);",
+    "    float dAng2 = atan(sin(coreAngle - ang2), cos(coreAngle - ang2));",
+    "    float span2 = 0.05 + 0.06 * hash(vec2(idx2, seed + 5.2));",
+    "    float bend2 = (hash(vec2(idx2, seed + 6.4)) - 0.5) * 3.2;",
+    "    float jetCurve = dAng2 + bend2 * edge * edge * 18.0;",
+    "    float jetLen = (0.012 + 0.032 * hash(vec2(idx2, seed + 7.9))) * env2;",
+    "    float jetProfile = exp(-abs(jetCurve) / max(0.006, span2 * (1.0 - edge / max(0.01, jetLen * 1.4))));",
+    "    float jetNoise = fbm(vec2(coreAngle * 9.0 + idx2, edge * 35.0 - time * 0.8));",
+    "    float mask2 = jetProfile * smoothstep(0.0, 0.004, edge) * exp(-edge / max(0.003, jetLen)) * (0.5 + 0.8 * jetNoise);",
+    "    float dAng3 = atan(sin(coreAngle - ang3), cos(coreAngle - ang3));",
+    "    float span3 = 0.14 + 0.09 * hash(vec2(idx3, seed + 8.5));",
+    "    float arch3 = cos(clamp(dAng3 / span3, -1.0, 1.0) * PI * 0.5);",
+    "    float h3 = (0.006 + 0.026 * env3) * pow(max(0.0, arch3), 1.6);",
+    "    float fil3 = sin(dAng3 * 45.0 + fbm(vec2(idx3, time * 0.5)) * 6.28);",
+    "    float mask3 = exp(-abs(edge - h3) * 320.0) * step(abs(dAng3), span3) * (0.65 + 0.35 * fil3);",
+    "    float total = (mask1 * env1 * 0.58 + mask2 * env2 * 0.65 + mask3 * env3 * 0.45);",
+    "    return total * (0.80 + 0.35 * breathFactor);",
+    "}",
+    "void main() {",
+    "    float minRes = min(u_resolution.x, u_resolution.y);",
+    "    float maxRes = max(u_resolution.x, u_resolution.y);",
+    "    vec2 uv = (gl_FragCoord.xy - 0.5 * u_resolution.xy) / minRes;",
+    "    vec2 screenUV = (gl_FragCoord.xy - 0.5 * u_resolution.xy) / maxRes;",
+    "    vec2 halfBounds = 0.5 * u_resolution.xy / minRes;",
+    "    float dist = length(uv);",
+    "    if (dist <= HORIZON) {",
+    "        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);",
+    "        return;",
+    "    }",
+    "    float pixelWidth = 1.0 / minRes;",
+    "    float antiAliasEdge = smoothstep(HORIZON, HORIZON + pixelWidth * 1.5, dist);",
+    "    vec2 fieldUV = uv - u_tilt * 0.075;",
+    "    float fieldAngle = atan(fieldUV.y, fieldUV.x);",
+    "    float coreAngle = atan(uv.y, uv.x);",
+    "    float edge = dist - HORIZON;",
+    "    float slowBreath = 0.5 + 0.5 * sin(u_time * 0.45);",
+    "    float smoothBreath = slowBreath * slowBreath * (3.0 - 2.0 * slowBreath);",
+    "    float breathFactor = mix(0.5, smoothBreath, u_audioActive);",
+    "    vec2 p = fieldUV;",
+    "    float slowTime = u_time * 0.045;",
+    "    float flowTime = u_time * 0.075;",
+    "    float broadNoise = fbm(p * 3.2 + vec2(slowTime, -slowTime * 0.7));",
+    "    float cloudNoise = fbm(p * 6.0 + vec2(-flowTime, flowTime * 0.45));",
+    "    float detailNoise = fbm(p * 13.0 + vec2(flowTime * 0.6, -flowTime));",
+    "    float spiralA = sin(fieldAngle * 3.0 - u_time * 0.07 + broadNoise * 5.0 + edge * 13.0);",
+    "    float spiralB = sin(fieldAngle * 5.0 + u_time * 0.045 + cloudNoise * 4.0 - edge * 17.0);",
+    "    float ribbonA = exp(-abs(spiralA) * 3.5);",
+    "    float ribbonB = exp(-abs(spiralB) * 4.2);",
+    "    float f1 = filament(p, 0.0, 0.06);",
+    "    float f2 = filament(p.yx, 2.1, -0.045);",
+    "    float f3 = filament(p * 1.4, 4.3, 0.035);",
+    "    float plasma = ribbonA * 0.34 + ribbonB * 0.22 + f1 * 0.16 + f2 * 0.13 + f3 * 0.10;",
+    "    float innerHaze = exp(-edge * 3.6);",
+    "    float middleHaze = exp(-edge * 1.05);",
+    "    float cloud = mix(broadNoise, cloudNoise, 0.55);",
+    "    float haze = innerHaze * (0.14 + cloud * 0.26);",
+    "    haze += middleHaze * (0.045 + detailNoise * 0.072);",
+    "    vec2 touchUV = (u_touch.xy - 0.5 * u_resolution.xy) / minRes;",
+    "    float touchDistance = length(uv - touchUV);",
+    "    float touchWave = exp(-touchDistance * 5.5) * u_touch.z;",
+    "    plasma += touchWave * 0.12;",
+    "    float radialFade = smoothstep(HORIZON, HORIZON + 0.035, dist);",
+    "    float energy = (plasma * 0.50 + haze * 0.80) * radialFade;",
+    "    energy = max(energy, 0.0);",
+    "    vec3 deepRed = vec3(0.105, 0.0028, 0.0015);",
+    "    vec3 bloodRed = vec3(0.35, 0.009, 0.003);",
+    "    vec3 hotRed = vec3(0.66, 0.028, 0.006);",
+    "    float hot = smoothstep(0.34, 0.76, energy);",
+    "    float medium = smoothstep(0.09, 0.46, energy);",
+    "    vec3 color = deepRed * energy * 1.75;",
+    "    color += bloodRed * medium * 0.55;",
+    "    color += hotRed * hot * 0.22;",
+    "    float ccwSpin = u_time * 0.08;",
+    "    float spinAngle = coreAngle - ccwSpin;",
+    "    vec2 swirlCoordA = vec2(cos(spinAngle), sin(spinAngle)) * 2.2;",
+    "    vec2 swirlCoordB = vec2(cos(spinAngle * 2.0 + 1.7), sin(spinAngle * 2.0 + 1.7)) * 3.8;",
+    "    float flameNoise1 = fbm(swirlCoordA - vec2(edge * 9.0, 0.0));",
+    "    float flameNoise2 = fbm(swirlCoordB - vec2(edge * 16.0, 0.0));",
+    "    float wisps = sin(spinAngle * 4.0 + flameNoise1 * 3.2 - edge * 24.0);",
+    "    float secondaryWave = sin(spinAngle * 6.0 + flameNoise2 * 2.5 - edge * 36.0);",
+    "    float flameReach = 0.0055 + flameNoise1 * 0.0095 + (0.5 + 0.5 * wisps) * 0.0045 * flameNoise2 + (0.5 + 0.5 * secondaryWave) * 0.0020;",
+    "    flameReach *= (0.95 + 0.10 * breathFactor);",
+    "    float rimMask = exp(-edge / max(0.002, flameReach));",
+    "    float coreLine = exp(-edge * 230.0);",
+    "    float fireIntensity = rimMask * (0.80 + 0.50 * flameNoise2) + coreLine * 0.90;",
+    "    fireIntensity *= (0.94 + 0.12 * breathFactor);",
+    "    float driftPhase = edge * 55.0 - u_time * 0.55;",
+    "    float spiralTrail = spinAngle * 3.0 + flameNoise1 * 3.0 - edge * 28.0;",
+    "    float wispBand = smoothstep(0.004, 0.018, edge) * exp(-edge * 42.0);",
+    "    float wispWave = pow(max(0.0, sin(driftPhase + sin(spinAngle * 2.0) * 1.5)), 4.0);",
+    "    float wispAngularGate = pow(max(0.0, sin(spiralTrail)), 3.0) * smoothstep(0.45, 0.78, flameNoise2);",
+    "    float detachedTongue = wispBand * wispWave * wispAngularGate * 0.65;",
+    "    fireIntensity += detachedTongue;",
+    "    vec3 rimCrimson = vec3(0.55, 0.015, 0.002);",
+    "    vec3 rimLava    = vec3(0.95, 0.16, 0.012);",
+    "    vec3 rimGold    = vec3(1.00, 0.48, 0.05);",
+    "    vec3 fireColor = rimCrimson * fireIntensity * 1.4;",
+    "    fireColor += rimLava * smoothstep(0.25, 0.95, fireIntensity) * 1.15;",
+    "    fireColor += rimGold * smoothstep(0.75, 1.55, fireIntensity) * 0.85;",
+    "    color += fireColor;",
+    "    vec2 coronaDir = vec2(cos(coreAngle), sin(coreAngle));",
+    "    float coronaDrift = u_time * 0.12;",
+    "    float coronaSway = sin(u_time * 0.28 + coreAngle * 3.0) * 0.14;",
+    "    vec2 rayCoord = vec2(cos(coreAngle + coronaSway), sin(coreAngle + coronaSway));",
+    "    float fineRays = fbm(rayCoord * 14.0 - coronaDir * (edge * 3.5 - coronaDrift));",
+    "    float broadRays = fbm(rayCoord * 5.5 - coronaDir * (edge * 2.0 - coronaDrift * 0.6) + vec2(4.2, 8.7));",
+    "    float rayStructure = pow(max(0.0, fineRays * 0.65 + broadRays * 0.35), 2.3);",
+    "    float coronaReach = 0.095 + 0.042 * broadRays + 0.016 * breathFactor;",
+    "    float coronaDecay = exp(-edge / coronaReach) * smoothstep(0.0, 0.006, edge);",
+    "    float coronaIntensity = rayStructure * coronaDecay * (0.85 + 0.30 * breathFactor);",
+    "    vec3 pearlGlow = vec3(0.92, 0.78, 0.68);",
+    "    vec3 warmCorona = vec3(0.95, 0.42, 0.14);",
+    "    vec3 coronaColor = mix(pearlGlow, warmCorona, exp(-edge * 26.0));",
+    "    color += coronaColor * coronaIntensity * 0.17;",
+    "    float promIntensity = computeAperiodicProminence(coreAngle, edge, u_time, u_seed, breathFactor);",
+    "    vec3 promColor = mix(vec3(0.98, 0.22, 0.03), vec3(1.0, 0.64, 0.24), clamp(promIntensity * 1.4, 0.0, 1.0));",
+    "    color += promColor * promIntensity;",
+    "    float einsteinRadius = HORIZON * 0.65;",
+    "    float lensFactor = 1.0 - (einsteinRadius * einsteinRadius) / max(dist * dist, HORIZON * HORIZON);",
+    "    float radialLog = log(max(dist / HORIZON, 1.0001));",
+    "    vec2 tunnelCoord = vec2(coreAngle / PI, radialLog * 1.85);",
+    "    vec2 deepPlane = screenUV * (0.72 + 0.28 * lensFactor) - u_tilt * 0.02;",
+    "    vec2 midPlane  = screenUV * (0.95 + 0.15 * lensFactor) - u_tilt * 0.055;",
+    "    vec2 nearPlane = uv * 1.12 - u_tilt * 0.11;",
+    "    float deepAbyssGas = fbm(deepPlane * 2.2 + vec2(u_time * 0.011, -u_time * 0.008) + u_seed * 0.1);",
+    "    float midAbyssGas  = fbm(midPlane * 3.8 - vec2(u_time * 0.018, u_time * 0.013) + vec2(7.4, 3.1));",
+    "    float tunnelFolds  = fbm(tunnelCoord * vec2(3.0, 2.2) + vec2(u_time * 0.015, -u_time * 0.022));",
+    "    float nearWisps    = fbm(nearPlane * 5.2 + vec2(-u_time * 0.025, u_time * 0.019));",
+    "    float sphereOcclusion = mix(0.58, 1.0, smoothstep(HORIZON, HORIZON + 0.065, dist));",
+    "    float radialDepthGradient = smoothstep(HORIZON, HORIZON + 0.45, dist);",
+    "    vec3 deepAbyssColor = vec3(0.056, 0.006, 0.014) * deepAbyssGas * (0.55 + 0.45 * radialDepthGradient);",
+    "    vec3 midAbyssColor  = vec3(0.088, 0.007, 0.009) * pow(midAbyssGas, 1.6);",
+    "    vec3 tunnelGlow     = vec3(0.068, 0.005, 0.011) * pow(tunnelFolds, 1.75) * smoothstep(HORIZON + 0.01, 0.72, dist);",
+    "    vec3 nearDepthHaze  = vec3(0.048, 0.004, 0.005) * pow(nearWisps, 2.0);",
+    "    color *= sphereOcclusion;",
+    "    color += (deepAbyssColor + midAbyssColor + tunnelGlow + nearDepthHaze) * (0.88 + 0.24 * breathFactor);",
+    "    vec2 dir = uv / max(dist, 0.0001);",
+    "    vec2 absDir = max(abs(dir), vec2(0.0001));",
+    "    float distToScreenEdge = min(halfBounds.x / absDir.x, halfBounds.y / absDir.y);",
+    "    float safeViewportLimit = distToScreenEdge * 0.96;",
+    "    float plumeMacro = fbm(dir * 2.2 + vec2(u_time * 0.034, -u_time * 0.026) + u_seed * 0.37);",
+    "    float plumeMeso  = fbm(dir * 4.8 - vec2(u_time * 0.052, u_time * 0.041) + vec2(3.7, 8.1));",
+    "    float plumeMicro = fbm(dir * 11.0 + vec2(u_time * 0.075, u_time * 0.062) - vec2(edge * 4.5, 0.0));",
+    "    float screenCapacityRatio = clamp((safeViewportLimit - HORIZON) / 0.55, 0.36, 1.35);",
+    "    float baseSpread = HORIZON + 0.065 * screenCapacityRatio;",
+    "    float chaoticReach = baseSpread + (0.165 * plumeMacro + 0.075 * plumeMeso + 0.032 * (plumeMicro - 0.35)) * screenCapacityRatio + 0.012 * breathFactor;",
+    "    float maxFlameRadius = min(safeViewportLimit, chaoticReach);",
+    "    float featherWidth = (0.105 + 0.065 * plumeMeso) * screenCapacityRatio;",
+    "    float innerStart = max(HORIZON + 0.012, maxFlameRadius - featherWidth);",
+    "    float crownFlameMask = 1.0 - smoothstep(innerStart, maxFlameRadius, dist);",
+    "    float tendrilBreakup = mix(1.0, smoothstep(0.22, 0.78, plumeMicro * 0.7 + plumeMeso * 0.3), smoothstep(innerStart, maxFlameRadius, dist));",
+    "    crownFlameMask *= tendrilBreakup;",
+    "    crownFlameMask = crownFlameMask * crownFlameMask * (3.0 - 2.0 * crownFlameMask);",
+    "    float outerFlameRim = smoothstep(innerStart - 0.03, maxFlameRadius - 0.015, dist) * crownFlameMask * plumeMicro;",
+    "    color += vec3(0.28, 0.014, 0.002) * outerFlameRim * 0.55;",
+    "    color *= crownFlameMask;",
+    "    color *= u_sessionFade;",
+    "    gl_FragColor = vec4(max(color * antiAliasEdge, vec3(0.0)), 1.0);",
+    "}"
+].join("\n");
 
 function compileShader(type, source) {
-    const shader = gl.createShader(type);
+    var shader = gl.createShader(type);
 
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
 
     if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-        const message = gl.getShaderInfoLog(shader);
+        var message = gl.getShaderInfoLog(shader);
         gl.deleteShader(shader);
 
         throw new Error("Shader compilation failed: " + message);
@@ -577,10 +369,10 @@ function compileShader(type, source) {
     return shader;
 }
 
-const vertexShader = compileShader(gl.VERTEX_SHADER, vertexShaderSource);
-const fragmentShader = compileShader(gl.FRAGMENT_SHADER, fragmentShaderSource);
+var vertexShader = compileShader(gl.VERTEX_SHADER, vertexShaderSource);
+var fragmentShader = compileShader(gl.FRAGMENT_SHADER, fragmentShaderSource);
 
-const program = gl.createProgram();
+var program = gl.createProgram();
 
 gl.attachShader(program, vertexShader);
 gl.attachShader(program, fragmentShader);
@@ -592,7 +384,7 @@ if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
 
 gl.useProgram(program);
 
-const buffer = gl.createBuffer();
+var buffer = gl.createBuffer();
 
 gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
 
@@ -609,47 +401,49 @@ gl.bufferData(
     gl.STATIC_DRAW
 );
 
-const positionLocation = gl.getAttribLocation(program, "a_position");
+var positionLocation = gl.getAttribLocation(program, "a_position");
 
 gl.enableVertexAttribArray(positionLocation);
 gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
 
-const resolutionLocation = gl.getUniformLocation(program, "u_resolution");
-const timeLocation = gl.getUniformLocation(program, "u_time");
-const seedLocation = gl.getUniformLocation(program, "u_seed");
-const tiltLocation = gl.getUniformLocation(program, "u_tilt");
-const touchLocation = gl.getUniformLocation(program, "u_touch");
-const audioActiveLocation = gl.getUniformLocation(program, "u_audioActive");
-const sessionFadeLocation = gl.getUniformLocation(program, "u_sessionFade");
+var resolutionLocation = gl.getUniformLocation(program, "u_resolution");
+var timeLocation = gl.getUniformLocation(program, "u_time");
+var seedLocation = gl.getUniformLocation(program, "u_seed");
+var tiltLocation = gl.getUniformLocation(program, "u_tilt");
+var touchLocation = gl.getUniformLocation(program, "u_touch");
+var audioActiveLocation = gl.getUniformLocation(program, "u_audioActive");
+var sessionFadeLocation = gl.getUniformLocation(program, "u_sessionFade");
 
-const SESSION_SEED = (Math.random() * 97.0) + ((Date.now() % 100000) * 0.0013);
+var SESSION_SEED = (Math.random() * 97.0) + ((Date.now() % 100000) * 0.0013);
 
-let targetTilt = { x: 0, y: 0 };
-let currentTilt = { x: 0, y: 0 };
+var targetTilt = { x: 0, y: 0 };
+var currentTilt = { x: 0, y: 0 };
 
-let touchState = {
+var touchState = {
     x: 0,
     y: 0,
     intensity: 0
 };
 
-let wakeLock = null;
+var wakeLock = null;
 
-async function requestWakeLock() {
+function requestWakeLock() {
     try {
-        if ("wakeLock" in navigator) {
-            wakeLock = await navigator.wakeLock.request("screen");
+        if (navigator.wakeLock && navigator.wakeLock.request) {
+            navigator.wakeLock.request("screen").then(function(lock) {
+                wakeLock = lock;
+            }).catch(function() {});
         }
     } catch (error) {
     }
 }
 
-document.addEventListener("visibilitychange", async () => {
+document.addEventListener("visibilitychange", function() {
     if (document.visibilityState === "visible") {
         updateSessionTimer();
 
         if (sessionStarted && !sessionFinished) {
-            await requestWakeLock();
+            requestWakeLock();
         }
     }
 });
@@ -661,17 +455,17 @@ function handleOrientation(event) {
     }
 }
 
-async function initSensors() {
+function initSensors() {
     try {
         if (
             typeof DeviceOrientationEvent !== "undefined" &&
             typeof DeviceOrientationEvent.requestPermission === "function"
         ) {
-            const permission = await DeviceOrientationEvent.requestPermission();
-
-            if (permission === "granted") {
-                window.addEventListener("deviceorientation", handleOrientation);
-            }
+            DeviceOrientationEvent.requestPermission().then(function(permission) {
+                if (permission === "granted") {
+                    window.addEventListener("deviceorientation", handleOrientation);
+                }
+            }).catch(function() {});
         } else if (typeof DeviceOrientationEvent !== "undefined") {
             window.addEventListener("deviceorientation", handleOrientation);
         }
@@ -685,60 +479,60 @@ function triggerTouch(clientX, clientY) {
     touchState.intensity = 0.8;
 }
 
-canvas.addEventListener("touchstart", event => {
+canvas.addEventListener("touchstart", function(event) {
     if (event.touches.length) {
-        const touch = event.touches[0];
+        var touch = event.touches[0];
         triggerTouch(touch.clientX, touch.clientY);
     }
 }, { passive: true });
 
-canvas.addEventListener("touchmove", event => {
+canvas.addEventListener("touchmove", function(event) {
     if (event.touches.length) {
-        const touch = event.touches[0];
+        var touch = event.touches[0];
         triggerTouch(touch.clientX, touch.clientY);
     }
 }, { passive: true });
 
-canvas.addEventListener("mousedown", event => {
+canvas.addEventListener("mousedown", function(event) {
     triggerTouch(event.clientX, event.clientY);
 });
 
-let audioContext = null;
-let masterGain = null;
-let bassGain = null;
-let binauralGain = null;
-let windGain = null;
-let windFilter = null;
+var audioContext = null;
+var masterGain = null;
+var bassGain = null;
+var binauralGain = null;
+var windGain = null;
+var windFilter = null;
 
-let nasaSpaceGain = null;
-let nasaWarmthFilter = null;
-let nasaFilter1 = null;
-let nasaFilter2 = null;
-let nasaPan1 = null;
-let nasaPan2 = null;
+var nasaSpaceGain = null;
+var nasaWarmthFilter = null;
+var nasaFilter1 = null;
+var nasaFilter2 = null;
+var nasaPan1 = null;
+var nasaPan2 = null;
 
-let nasaDroneOsc1 = null;
-let nasaDroneOsc2 = null;
-let nasaDroneGain = null;
+var nasaDroneOsc1 = null;
+var nasaDroneOsc2 = null;
+var nasaDroneGain = null;
 
-let nasaWhistlerOsc = null;
-let nasaWhistlerGain = null;
-let nasaWhistlerPan = null;
+var nasaWhistlerOsc = null;
+var nasaWhistlerGain = null;
+var nasaWhistlerPan = null;
 
-let nasaDriftTimer = null;
-let whistlerTimer = null;
+var nasaDriftTimer = null;
+var whistlerTimer = null;
 
-let bassOscillator = null;
-let leftOscillator = null;
-let rightOscillator = null;
-let windNode = null;
-let nasaNoiseNode = null;
+var bassOscillator = null;
+var leftOscillator = null;
+var rightOscillator = null;
+var windNode = null;
+var nasaNoiseNode = null;
 
-let soundEnabled = false;
-let audioInitialized = false;
-let audioStarting = false;
+var soundEnabled = false;
+var audioInitialized = false;
+var audioStarting = false;
 
-const HARMONIC_55HZ_SERIES = [
+var HARMONIC_55HZ_SERIES = [
     110,
     165,
     220,
@@ -749,18 +543,18 @@ const HARMONIC_55HZ_SERIES = [
 ];
 
 function smoothstep01(value) {
-    const x = Math.max(0, Math.min(1, value));
+    var x = Math.max(0, Math.min(1, value));
     return x * x * (3 - 2 * x);
 }
 
 function getSessionProgress() {
     if (!sessionStartTime) return 0;
-    const elapsed = Math.max(0, (Date.now() - sessionStartTime) / 1000);
+    var elapsed = Math.max(0, (Date.now() - sessionStartTime) / 1000);
     return Math.min(1, elapsed / TRANSITION_DURATION);
 }
 
 function getBeatFrequency() {
-    const smooth = smoothstep01(getSessionProgress());
+    var smooth = smoothstep01(getSessionProgress());
     return 10 - 6 * smooth;
 }
 
@@ -769,8 +563,8 @@ function getSessionFadeFactor() {
     if (sessionFinished) return 0.0;
     if (!sessionStartTime) return 1.0;
 
-    const elapsed = (Date.now() - sessionStartTime) / 1000;
-    const remaining = SESSION_DURATION - elapsed;
+    var elapsed = (Date.now() - sessionStartTime) / 1000;
+    var remaining = SESSION_DURATION - elapsed;
 
     if (remaining <= 0) return 0.0;
     if (remaining >= FADE_OUT_DURATION) return 1.0;
@@ -789,76 +583,115 @@ function updateAudioFrequency() {
         return;
     }
 
-    const now = audioContext.currentTime;
-    const progress = smoothstep01(getSessionProgress());
-    const beat = 10 - 6 * progress;
+    var now = audioContext.currentTime;
+    var progress = smoothstep01(getSessionProgress());
+    var beat = 10 - 6 * progress;
 
     leftOscillator.frequency.setTargetAtTime(220, now, 0.25);
     rightOscillator.frequency.setTargetAtTime(220 + beat, now, 0.25);
 
     if (nasaWarmthFilter) {
-        const targetWarmthFreq = 540 - 300 * progress;
+        var targetWarmthFreq = 540 - 300 * progress;
         nasaWarmthFilter.frequency.setTargetAtTime(targetWarmthFreq, now, 0.5);
     }
 
-    const fade = getSessionFadeFactor();
+    var fade = getSessionFadeFactor();
     masterGain.gain.setTargetAtTime(Math.max(0.0001, 0.19 * fade), now, 0.35);
 }
 
 function createCosmicWindBuffer(ctx) {
-    const sampleRate = ctx.sampleRate;
-    const length = sampleRate * 6;
-    const buffer = ctx.createBuffer(1, length, sampleRate);
-    const data = buffer.getChannelData(0);
+    var sampleRate = ctx.sampleRate;
+    var length = sampleRate * 6;
+    var buffer = ctx.createBuffer(1, length, sampleRate);
+    var data = buffer.getChannelData(0);
 
-    let lastOut = 0.0;
-    for (let i = 0; i < length; i++) {
-        const white = Math.random() * 2 - 1;
+    var lastOut = 0.0;
+    for (var i = 0; i < length; i++) {
+        var white = Math.random() * 2 - 1;
         lastOut = (lastOut + (0.02 * white)) / 1.02;
         data[i] = lastOut * 3.2;
     }
 
-    const fadeSamples = Math.floor(sampleRate * 0.5);
-    for (let i = 0; i < fadeSamples; i++) {
-        const t = i / fadeSamples;
-        data[i] = data[i] * t + data[length - fadeSamples + i] * (1 - t);
+    var fadeSamples = Math.floor(sampleRate * 0.5);
+    for (var j = 0; j < fadeSamples; j++) {
+        var t = j / fadeSamples;
+        data[j] = data[j] * t + data[length - fadeSamples + j] * (1 - t);
     }
 
     return buffer;
 }
 
 function createNasaPlasmaBuffer(ctx) {
-    const sampleRate = ctx.sampleRate;
-    const length = sampleRate * 29;
-    const buffer = ctx.createBuffer(2, length, sampleRate);
+    var sampleRate = ctx.sampleRate;
+    var length = sampleRate * 29;
+    var buffer = ctx.createBuffer(2, length, sampleRate);
 
-    for (let ch = 0; ch < 2; ch++) {
-        const data = buffer.getChannelData(ch);
-        let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    for (var ch = 0; ch < 2; ch++) {
+        var data = buffer.getChannelData(ch);
+        var b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
 
-        for (let i = 0; i < length; i++) {
-            const white = Math.random() * 2 - 1;
+        for (var i = 0; i < length; i++) {
+            var white = Math.random() * 2 - 1;
             b0 = 0.99886 * b0 + white * 0.0555179;
             b1 = 0.99332 * b1 + white * 0.0750759;
             b2 = 0.96900 * b2 + white * 0.1538520;
             b3 = 0.86650 * b3 + white * 0.3104856;
             b4 = 0.55000 * b4 + white * 0.5329522;
             b5 = -0.7616 * b5 - white * 0.0168980;
-            let pink = b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362;
+            var pink = b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362;
             b6 = white * 0.115926;
 
-            const microSparkle = (Math.random() > 0.9992) ? (Math.random() * 2 - 1) * 0.22 : 0.0;
+            var microSparkle = (Math.random() > 0.9992) ? (Math.random() * 2 - 1) * 0.22 : 0.0;
             data[i] = (pink * 0.09) + microSparkle;
         }
 
-        const fadeSamples = Math.floor(sampleRate * 2.0);
-        for (let i = 0; i < fadeSamples; i++) {
-            const t = i / fadeSamples;
-            data[i] = data[i] * t + data[length - fadeSamples + i] * (1 - t);
+        var fadeSamples = Math.floor(sampleRate * 2.0);
+        for (var j = 0; j < fadeSamples; j++) {
+            var t = j / fadeSamples;
+            data[j] = data[j] * t + data[length - fadeSamples + j] * (1 - t);
         }
     }
 
     return buffer;
+}
+
+function createSafePanner(ctx, initialPan) {
+    if (ctx.createStereoPanner) {
+        var sp = ctx.createStereoPanner();
+        sp.pan.value = initialPan;
+        return {
+            input: sp,
+            output: sp,
+            setPan: function(val, time, glide) {
+                if (glide) {
+                    sp.pan.setTargetAtTime(val, time, glide);
+                } else {
+                    sp.pan.setValueAtTime(val, time);
+                }
+            },
+            rampPan: function(val, time) {
+                sp.pan.linearRampToValueAtTime(val, time);
+            },
+            cancel: function(time) {
+                sp.pan.cancelScheduledValues(time);
+            }
+        };
+    } else {
+        var panner = ctx.createPanner();
+        panner.panningModel = "equalpower";
+        panner.setPosition(initialPan, 0, 1 - Math.abs(initialPan));
+        return {
+            input: panner,
+            output: panner,
+            setPan: function(val) {
+                panner.setPosition(val, 0, 1 - Math.abs(val));
+            },
+            rampPan: function(val) {
+                panner.setPosition(val, 0, 1 - Math.abs(val));
+            },
+            cancel: function() {}
+        };
+    }
 }
 
 function scheduleNasaOrganicDrift() {
@@ -875,23 +708,23 @@ function scheduleNasaOrganicDrift() {
         return;
     }
 
-    const now = audioContext.currentTime;
-    const progress = smoothstep01(getSessionProgress());
-    const glideTime = 6.0 + Math.random() * 9.0;
+    var now = audioContext.currentTime;
+    var progress = smoothstep01(getSessionProgress());
+    var glideTime = 6.0 + Math.random() * 9.0;
 
-    const targetF1 = (165 + Math.random() * 220) * (1.0 - 0.25 * progress);
-    const targetF2 = (275 + Math.random() * 310) * (1.0 - 0.30 * progress);
+    var targetF1 = (165 + Math.random() * 220) * (1.0 - 0.25 * progress);
+    var targetF2 = (275 + Math.random() * 310) * (1.0 - 0.30 * progress);
 
     nasaFilter1.frequency.setTargetAtTime(targetF1, now, glideTime * 0.45);
     nasaFilter2.frequency.setTargetAtTime(targetF2, now, glideTime * 0.55);
 
-    const targetPan1 = (Math.random() * 1.7) - 0.85;
-    const targetPan2 = (Math.random() * 1.7) - 0.85;
+    var targetPan1 = (Math.random() * 1.7) - 0.85;
+    var targetPan2 = (Math.random() * 1.7) - 0.85;
 
-    nasaPan1.pan.setTargetAtTime(targetPan1, now, glideTime * 0.5);
-    nasaPan2.pan.setTargetAtTime(targetPan2, now, glideTime * 0.6);
+    nasaPan1.setPan(targetPan1, now, glideTime * 0.5);
+    nasaPan2.setPan(targetPan2, now, glideTime * 0.6);
 
-    const targetChoir = 0.04 + Math.random() * 0.11;
+    var targetChoir = 0.04 + Math.random() * 0.11;
     nasaDroneGain.gain.setTargetAtTime(targetChoir, now, glideTime * 0.5);
 
     nasaDriftTimer = setTimeout(scheduleNasaOrganicDrift, glideTime * 1000);
@@ -909,47 +742,47 @@ function scheduleNextWhistler() {
         return;
     }
 
-    const now = audioContext.currentTime;
-    const progress = smoothstep01(getSessionProgress());
-    const duration = 4.2 + Math.random() * 4.8;
+    var now = audioContext.currentTime;
+    var progress = smoothstep01(getSessionProgress());
+    var duration = 4.2 + Math.random() * 4.8;
 
-    const maxIndex = Math.max(3, Math.floor(HARMONIC_55HZ_SERIES.length * (1.0 - 0.35 * progress)));
-    const idxA = Math.floor(Math.random() * maxIndex);
-    let idxB = Math.floor(Math.random() * maxIndex);
+    var maxIndex = Math.max(3, Math.floor(HARMONIC_55HZ_SERIES.length * (1.0 - 0.35 * progress)));
+    var idxA = Math.floor(Math.random() * maxIndex);
+    var idxB = Math.floor(Math.random() * maxIndex);
     if (idxB === idxA) {
         idxB = (idxA + 1) % maxIndex;
     }
 
-    const highIdx = Math.max(idxA, idxB);
-    const lowIdx  = Math.min(idxA, idxB);
-    const descending = Math.random() > 0.25;
+    var highIdx = Math.max(idxA, idxB);
+    var lowIdx  = Math.min(idxA, idxB);
+    var descending = Math.random() > 0.25;
 
-    const startFreq = descending ? HARMONIC_55HZ_SERIES[highIdx] : HARMONIC_55HZ_SERIES[lowIdx];
-    const endFreq   = descending ? HARMONIC_55HZ_SERIES[lowIdx]  : HARMONIC_55HZ_SERIES[highIdx];
+    var startFreq = descending ? HARMONIC_55HZ_SERIES[highIdx] : HARMONIC_55HZ_SERIES[lowIdx];
+    var endFreq   = descending ? HARMONIC_55HZ_SERIES[lowIdx]  : HARMONIC_55HZ_SERIES[highIdx];
 
-    const startPan = (Math.random() * 1.8) - 0.9;
-    const endPan   = (Math.random() * 1.8) - 0.9;
+    var startPan = (Math.random() * 1.8) - 0.9;
+    var endPan   = (Math.random() * 1.8) - 0.9;
 
-    nasaWhistlerPan.pan.cancelScheduledValues(now);
-    nasaWhistlerPan.pan.setValueAtTime(startPan, now);
-    nasaWhistlerPan.pan.linearRampToValueAtTime(endPan, now + duration);
+    nasaWhistlerPan.cancel(now);
+    nasaWhistlerPan.setPan(startPan, now, 0);
+    nasaWhistlerPan.rampPan(endPan, now + duration);
 
     nasaWhistlerOsc.frequency.cancelScheduledValues(now);
     nasaWhistlerOsc.frequency.setValueAtTime(startFreq, now);
     nasaWhistlerOsc.frequency.exponentialRampToValueAtTime(endFreq, now + duration);
 
-    const peakVol = (0.016 + Math.random() * 0.014) * (1.0 - 0.25 * progress);
+    var peakVol = (0.016 + Math.random() * 0.014) * (1.0 - 0.25 * progress);
     nasaWhistlerGain.gain.cancelScheduledValues(now);
     nasaWhistlerGain.gain.setValueAtTime(0.0001, now);
     nasaWhistlerGain.gain.linearRampToValueAtTime(peakVol, now + duration * 0.42);
     nasaWhistlerGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
-    const nextDelay = (11.0 + Math.random() * 15.0) * 1000;
+    var nextDelay = (11.0 + Math.random() * 15.0) * 1000;
     whistlerTimer = setTimeout(scheduleNextWhistler, nextDelay);
 }
 
 function createAudioEngine() {
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    var AudioContextClass = window.AudioContext || window.webkitAudioContext;
 
     if (!AudioContextClass) {
         return false;
@@ -963,7 +796,7 @@ function createAudioEngine() {
     windGain = audioContext.createGain();
     nasaSpaceGain = audioContext.createGain();
 
-    const compressor = audioContext.createDynamicsCompressor();
+    var compressor = audioContext.createDynamicsCompressor();
 
     compressor.threshold.value = -18;
     compressor.knee.value = 12;
@@ -1018,10 +851,8 @@ function createAudioEngine() {
     nasaFilter2.frequency.value = 440;
     nasaFilter2.Q.value = 5.5;
 
-    nasaPan1 = audioContext.createStereoPanner();
-    nasaPan2 = audioContext.createStereoPanner();
-    nasaPan1.pan.value = -0.35;
-    nasaPan2.pan.value = 0.35;
+    nasaPan1 = createSafePanner(audioContext, -0.35);
+    nasaPan2 = createSafePanner(audioContext, 0.35);
 
     nasaDroneOsc1 = audioContext.createOscillator();
     nasaDroneOsc1.type = "sine";
@@ -1041,45 +872,35 @@ function createAudioEngine() {
     nasaWhistlerGain = audioContext.createGain();
     nasaWhistlerGain.gain.value = 0.0001;
 
-    nasaWhistlerPan = audioContext.createStereoPanner();
-    nasaWhistlerPan.pan.value = 0;
+    nasaWhistlerPan = createSafePanner(audioContext, 0);
 
     nasaNoiseNode.connect(nasaFilter1);
     nasaNoiseNode.connect(nasaFilter2);
 
-    nasaFilter1.connect(nasaPan1);
-    nasaFilter2.connect(nasaPan2);
+    nasaFilter1.connect(nasaPan1.input);
+    nasaFilter2.connect(nasaPan2.input);
 
-    nasaPan1.connect(nasaWarmthFilter);
-    nasaPan2.connect(nasaWarmthFilter);
+    nasaPan1.output.connect(nasaWarmthFilter);
+    nasaPan2.output.connect(nasaWarmthFilter);
 
     nasaDroneOsc1.connect(nasaDroneGain);
     nasaDroneOsc2.connect(nasaDroneGain);
     nasaDroneGain.connect(nasaWarmthFilter);
 
     nasaWhistlerOsc.connect(nasaWhistlerGain);
-    nasaWhistlerGain.connect(nasaWhistlerPan);
-    nasaWhistlerPan.connect(nasaWarmthFilter);
+    nasaWhistlerGain.connect(nasaWhistlerPan.input);
+    nasaWhistlerPan.output.connect(nasaWarmthFilter);
 
     nasaWarmthFilter.connect(nasaSpaceGain);
     nasaSpaceGain.connect(masterGain);
 
-    const stereoMerger = audioContext.createChannelMerger(2);
-
-    const leftPan = audioContext.createStereoPanner();
-    const rightPan = audioContext.createStereoPanner();
-
-    leftPan.pan.value = -1;
-    rightPan.pan.value = 1;
+    var stereoMerger = audioContext.createChannelMerger(2);
 
     bassOscillator.connect(bassGain);
     bassGain.connect(masterGain);
 
-    leftOscillator.connect(leftPan);
-    rightOscillator.connect(rightPan);
-
-    leftPan.connect(stereoMerger, 0, 0);
-    rightPan.connect(stereoMerger, 0, 1);
+    leftOscillator.connect(stereoMerger, 0, 0);
+    rightOscillator.connect(stereoMerger, 0, 1);
 
     stereoMerger.connect(binauralGain);
     binauralGain.connect(masterGain);
@@ -1105,7 +926,7 @@ function createAudioEngine() {
     return true;
 }
 
-async function startAudio() {
+function startAudio() {
     if (sessionFinished || !sessionStarted || audioStarting) {
         return;
     }
@@ -1114,35 +935,39 @@ async function startAudio() {
 
     try {
         if (!audioInitialized) {
-            const created = createAudioEngine();
-            if (!created) return;
+            var created = createAudioEngine();
+            if (!created) {
+                audioStarting = false;
+                return;
+            }
         }
 
-        await audioContext.resume();
+        audioContext.resume().then(function() {
+            if (audioContext.state === "running") {
+                var now = audioContext.currentTime;
 
-        if (audioContext.state !== "running") {
-            return;
-        }
+                masterGain.gain.cancelScheduledValues(now);
+                masterGain.gain.setTargetAtTime(0.19, now, 0.35);
 
-        const now = audioContext.currentTime;
+                soundEnabled = true;
+                updateAudioFrequency();
 
-        masterGain.gain.cancelScheduledValues(now);
-        masterGain.gain.setTargetAtTime(0.19, now, 0.35);
+                if (!nasaDriftTimer) {
+                    scheduleNasaOrganicDrift();
+                }
 
-        soundEnabled = true;
-        updateAudioFrequency();
-
-        if (!nasaDriftTimer) {
-            scheduleNasaOrganicDrift();
-        }
-
-        if (!whistlerTimer) {
-            whistlerTimer = setTimeout(scheduleNextWhistler, 3500 + Math.random() * 4000);
-        }
+                if (!whistlerTimer) {
+                    whistlerTimer = setTimeout(scheduleNextWhistler, 3500 + Math.random() * 4000);
+                }
+            }
+            audioStarting = false;
+        }).catch(function() {
+            soundEnabled = false;
+            audioStarting = false;
+        });
 
     } catch (error) {
         soundEnabled = false;
-    } finally {
         audioStarting = false;
     }
 }
@@ -1165,7 +990,7 @@ function stopAudio() {
 
     soundEnabled = false;
 
-    const now = audioContext.currentTime;
+    var now = audioContext.currentTime;
     masterGain.gain.cancelScheduledValues(now);
     masterGain.gain.setTargetAtTime(0.0001, now, 0.25);
 }
@@ -1187,7 +1012,7 @@ function finishSession() {
     soundEnabled = false;
 
     if (wakeLock) {
-        wakeLock.release().catch(() => {});
+        try { wakeLock.release(); } catch (e) {}
         wakeLock = null;
     }
 }
@@ -1195,8 +1020,8 @@ function finishSession() {
 function updateSessionTimer() {
     if (!sessionStartTime || sessionFinished) return;
 
-    const elapsed = (Date.now() - sessionStartTime) / 1000;
-    const remaining = SESSION_DURATION - elapsed;
+    var elapsed = (Date.now() - sessionStartTime) / 1000;
+    var remaining = SESSION_DURATION - elapsed;
 
     if (remaining <= 0) {
         finishSession();
@@ -1208,7 +1033,7 @@ function updateSessionTimer() {
     }
 }
 
-startBtn.addEventListener("click", async () => {
+startBtn.addEventListener("click", function() {
     if (sessionStarted || sessionFinished) return;
 
     sessionStarted = true;
@@ -1218,28 +1043,28 @@ startBtn.addEventListener("click", async () => {
 
     sessionTimer = setInterval(updateSessionTimer, 250);
 
-    await initSensors();
-    await requestWakeLock();
-    await startAudio();
+    initSensors();
+    requestWakeLock();
+    startAudio();
 });
 
-let lastFrameTime = null;
-let smoothTime = 0;
-let currentAudioBlend = 0;
+var lastFrameTime = null;
+var smoothTime = 0;
+var currentAudioBlend = 0;
 
 function render(now) {
     if (lastFrameTime === null) {
         lastFrameTime = now;
     }
 
-    const dt = Math.min((now - lastFrameTime) * 0.001, 0.05);
+    var dt = Math.min((now - lastFrameTime) * 0.001, 0.05);
     lastFrameTime = now;
     smoothTime += dt;
 
     currentTilt.x += (targetTilt.x - currentTilt.x) * 0.045;
     currentTilt.y += (targetTilt.y - currentTilt.y) * 0.045;
 
-    const targetAudioBlend = soundEnabled ? 1.0 : 0.0;
+    var targetAudioBlend = soundEnabled ? 1.0 : 0.0;
     currentAudioBlend += (targetAudioBlend - currentAudioBlend) * 0.03;
 
     if (
@@ -1249,9 +1074,9 @@ function render(now) {
         windGain &&
         windFilter
     ) {
-        const slowBreath = 0.5 + 0.5 * Math.sin(smoothTime * 0.45);
-        const smoothBreath = slowBreath * slowBreath * (3.0 - 2.0 * slowBreath);
-        const audioNow = audioContext.currentTime;
+        var slowBreath = 0.5 + 0.5 * Math.sin(smoothTime * 0.45);
+        var smoothBreath = slowBreath * slowBreath * (3.0 - 2.0 * slowBreath);
+        var audioNow = audioContext.currentTime;
 
         windGain.gain.setTargetAtTime(0.042 + 0.068 * smoothBreath, audioNow, 0.15);
         windFilter.frequency.setTargetAtTime(95 + 65 * smoothBreath, audioNow, 0.15);
@@ -1264,12 +1089,12 @@ function render(now) {
     if (touchState.intensity > 0.001) {
         touchState.intensity *= 0.94;
 
-        const centerX =
+        var centerX =
             canvas.width * 0.5 +
             currentTilt.x * 0.075 *
             Math.min(canvas.width, canvas.height);
 
-        const centerY =
+        var centerY =
             canvas.height * 0.5 +
             currentTilt.y * 0.075 *
             Math.min(canvas.width, canvas.height);
@@ -1278,7 +1103,7 @@ function render(now) {
         touchState.y += (centerY - touchState.y) * 0.025;
     }
 
-    const sessionFade = getSessionFadeFactor();
+    var sessionFade = getSessionFadeFactor();
 
     gl.uniform2f(resolutionLocation, canvas.width, canvas.height);
     gl.uniform1f(timeLocation, smoothTime);
@@ -1295,12 +1120,12 @@ function render(now) {
 
 requestAnimationFrame(render);
 
-window.addEventListener("pageshow", () => {
+window.addEventListener("pageshow", function() {
     resize();
     updateSessionTimer();
 });
 
-window.addEventListener("orientationchange", () => {
+window.addEventListener("orientationchange", function() {
     setTimeout(resize, 250);
 });
 </script>
