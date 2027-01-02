@@ -470,25 +470,48 @@ void main() {
     color += promColor * promIntensity * 0.55;
 
     /*
-       7. GRAVITATIONAL MICROLENSING BACKGROUND DUST & DISTANT STARS.
-       Ultra-faint so it never distracts, curving softly around the event horizon.
+       7. GRAVITATIONAL MICROLENSING & MULTI-LAYERED VOLUMETRIC SPACE DEPTH.
+       Creates a deep 3D parallax abyss around the black sun without distracting from it.
     */
     float einsteinRadius = HORIZON * 0.62;
     float lensFactor = 1.0 - (einsteinRadius * einsteinRadius) / max(dist * dist, HORIZON * HORIZON);
-    vec2 lensedUV = uv * lensFactor - u_tilt * 0.03;
 
-    vec2 drift1 = vec2(u_time * 0.0032, -u_time * 0.0018);
-    vec2 drift2 = vec2(-u_time * 0.0021, u_time * 0.0026);
+    // 7A. Deep volumetric perspective tunnel / spherical gravity well shading
+    float wellDepth = smoothstep(HORIZON, HORIZON + 0.42, dist);
+    float horizonShadow = mix(0.68, 1.0, smoothstep(HORIZON, HORIZON + 0.045, dist));
+    float outerAbyssVignette = 1.0 - 0.52 * smoothstep(0.38, 1.05, dist);
 
-    float starsFar = starLayer(lensedUV + drift1, 9.5, 11.3);
-    float starsNear = starLayer(lensedUV + drift2, 5.8, 47.9);
+    // Subtle deep-space volumetric nebula layers with distinct parallax depths
+    vec2 deepParallaxUV = uv * (0.85 + 0.15 * lensFactor) - u_tilt * 0.015;
+    vec2 midParallaxUV  = uv * lensFactor - u_tilt * 0.045;
+    vec2 nearParallaxUV = uv * (1.08 * lensFactor) - u_tilt * 0.11;
+
+    float deepNebula = fbm(deepParallaxUV * 2.1 + vec2(u_time * 0.008, -u_time * 0.006));
+    float midNebula  = fbm(midParallaxUV * 4.4 - vec2(u_time * 0.014, u_time * 0.009) + vec2(9.3, 4.1));
+
+    // Faint cold-violet & deep-crimson abyssal glow giving 3D volume behind the plasma
+    vec3 abyssDeepColor = vec3(0.022, 0.006, 0.014) * deepNebula * wellDepth * outerAbyssVignette;
+    vec3 abyssMidColor  = vec3(0.045, 0.005, 0.008) * pow(midNebula, 2.0) * smoothstep(HORIZON + 0.02, 0.35, dist) * outerAbyssVignette;
+
+    // Apply subtle 3D spherical occlusion right at the rim so the black sphere feels suspended in front of the abyss
+    color *= horizonShadow;
+    color += (abyssDeepColor + abyssMidColor) * (0.85 + 0.30 * breathFactor);
+
+    // 7B. Multi-depth lensed star & cosmic dust parallax layers (far, mid, near)
+    vec2 driftFar  = vec2(u_time * 0.0018, -u_time * 0.0011);
+    vec2 driftMid  = vec2(-u_time * 0.0030, u_time * 0.0022);
+    vec2 driftNear = vec2(u_time * 0.0048, u_time * 0.0034);
+
+    float starsFar  = starLayer(deepParallaxUV + driftFar, 12.5, 11.3);
+    float starsMid  = starLayer(midParallaxUV + driftMid, 7.8, 47.9);
+    float starsNear = starLayer(nearParallaxUV + driftNear, 4.4, 83.1);
 
     // Subtle Einstein ring brightening right outside the horizon
-    float einsteinBoost = 1.0 + 0.65 * exp(-edge * 16.0);
+    float einsteinBoost = 1.0 + 0.70 * exp(-edge * 16.0);
     float horizonClearance = smoothstep(HORIZON + 0.004, HORIZON + 0.035, dist);
 
-    float dustField = (starsFar * 0.65 + starsNear * 0.85) * einsteinBoost * horizonClearance;
-    vec3 starTint = mix(vec3(0.85, 0.78, 0.75), vec3(0.95, 0.65, 0.52), exp(-edge * 12.0));
+    float dustField = (starsFar * 0.45 + starsMid * 0.75 + starsNear * 0.55) * einsteinBoost * horizonClearance * outerAbyssVignette;
+    vec3 starTint = mix(vec3(0.82, 0.80, 0.86), vec3(0.96, 0.66, 0.52), exp(-edge * 11.0));
 
     color += starTint * dustField * 0.055;
 
@@ -656,7 +679,7 @@ canvas.addEventListener("mousedown", event => {
 
 /* =========================================================
    AUDIO ENGINE
-   55 Hz bass + binaural difference 10 -> 4 Hz + Cosmic Wind Breath
+   55 Hz bass + binaural difference 10 -> 4 Hz + Cosmic Wind Breath + NASA Space Sonification Emulation
 ========================================================= */
 
 let audioContext = null;
@@ -666,10 +689,20 @@ let binauralGain = null;
 let windGain = null;
 let windFilter = null;
 
+// NASA Space Sonification (Electromagnetic Plasma Waves Emulation) nodes
+let nasaSpaceGain = null;
+let nasaFilter1 = null;
+let nasaFilter2 = null;
+let nasaLfo1 = null;
+let nasaLfo2 = null;
+let nasaDroneOsc1 = null;
+let nasaDroneOsc2 = null;
+
 let bassOscillator = null;
 let leftOscillator = null;
 let rightOscillator = null;
 let windNode = null;
+let nasaNoiseNode = null;
 
 let soundEnabled = false;
 let audioInitialized = false;
@@ -750,6 +783,45 @@ function createCosmicWindBuffer(ctx) {
     return buffer;
 }
 
+/*
+   NASA Voyager / Cassini Plasma Wave Sonification Emulation Buffer
+   (Pink/crackle plasma telemetry texture)
+*/
+function createNasaPlasmaBuffer(ctx) {
+    const sampleRate = ctx.sampleRate;
+    const length = sampleRate * 10;
+    const buffer = ctx.createBuffer(2, length, sampleRate);
+
+    for (let ch = 0; ch < 2; ch++) {
+        const data = buffer.getChannelData(ch);
+        let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+
+        for (let i = 0; i < length; i++) {
+            const white = Math.random() * 2 - 1;
+            b0 = 0.99886 * b0 + white * 0.0555179;
+            b1 = 0.99332 * b1 + white * 0.0750759;
+            b2 = 0.96900 * b2 + white * 0.1538520;
+            b3 = 0.86650 * b3 + white * 0.3104856;
+            b4 = 0.55000 * b4 + white * 0.5329522;
+            b5 = -0.7616 * b5 - white * 0.0168980;
+            let pink = b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362;
+            b6 = white * 0.115926;
+
+            // Subtle sparse electromagnetic whistler grain
+            const grain = (Math.random() > 0.9985) ? (Math.random() * 2 - 1) * 0.35 : 0.0;
+            data[i] = (pink * 0.045) + grain;
+        }
+
+        const fadeSamples = Math.floor(sampleRate * 0.8);
+        for (let i = 0; i < fadeSamples; i++) {
+            const t = i / fadeSamples;
+            data[i] = data[i] * t + data[length - fadeSamples + i] * (1 - t);
+        }
+    }
+
+    return buffer;
+}
+
 function createAudioEngine() {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
 
@@ -763,6 +835,7 @@ function createAudioEngine() {
     bassGain = audioContext.createGain();
     binauralGain = audioContext.createGain();
     windGain = audioContext.createGain();
+    nasaSpaceGain = audioContext.createGain();
 
     const compressor = audioContext.createDynamicsCompressor();
 
@@ -777,6 +850,7 @@ function createAudioEngine() {
     bassGain.gain.value = 0.8;
     binauralGain.gain.value = 0.65;
     windGain.gain.value = 0.08;
+    nasaSpaceGain.gain.value = 0.095;
 
     bassOscillator = audioContext.createOscillator();
     leftOscillator = audioContext.createOscillator();
@@ -799,6 +873,64 @@ function createAudioEngine() {
     windFilter.type = "lowpass";
     windFilter.frequency.value = 135;
     windFilter.Q.value = 0.7;
+
+    // NASA Space Sonification Emulation (Voyager / Cassini Magnetosphere Choir & Whistlers)
+    // Harmonically tuned to 55 Hz (A1) & 110 Hz (A2) / 165 Hz (E3) so it blends seamlessly with the binaural rhythm
+    nasaNoiseNode = audioContext.createBufferSource();
+    nasaNoiseNode.buffer = createNasaPlasmaBuffer(audioContext);
+    nasaNoiseNode.loop = true;
+
+    nasaFilter1 = audioContext.createBiquadFilter();
+    nasaFilter1.type = "bandpass";
+    nasaFilter1.frequency.value = 330; // E4 harmonic over 55 Hz
+    nasaFilter1.Q.value = 9.5;
+
+    nasaFilter2 = audioContext.createBiquadFilter();
+    nasaFilter2.type = "bandpass";
+    nasaFilter2.frequency.value = 495; // B4 harmonic over 55 Hz
+    nasaFilter2.Q.value = 12.0;
+
+    // Slow celestial sweep LFOs modulating the resonant plasma filters
+    nasaLfo1 = audioContext.createOscillator();
+    nasaLfo1.type = "sine";
+    nasaLfo1.frequency.value = 0.055; // ~18 sec cosmic wave
+
+    const nasaLfoGain1 = audioContext.createGain();
+    nasaLfoGain1.gain.value = 110;
+    nasaLfo1.connect(nasaLfoGain1);
+    nasaLfoGain1.connect(nasaFilter1.frequency);
+
+    nasaLfo2 = audioContext.createOscillator();
+    nasaLfo2.type = "sine";
+    nasaLfo2.frequency.value = 0.037; // ~27 sec counter-wave
+
+    const nasaLfoGain2 = audioContext.createGain();
+    nasaLfoGain2.gain.value = 140;
+    nasaLfo2.connect(nasaLfoGain2);
+    nasaLfoGain2.connect(nasaFilter2.frequency);
+
+    // Ethereal magnetosphere harmonic shimmer (pure sine overtones of 55 Hz)
+    nasaDroneOsc1 = audioContext.createOscillator();
+    nasaDroneOsc1.type = "sine";
+    nasaDroneOsc1.frequency.value = 165; // 3rd harmonic of 55 Hz
+
+    nasaDroneOsc2 = audioContext.createOscillator();
+    nasaDroneOsc2.type = "sine";
+    nasaDroneOsc2.frequency.value = 275.4; // 5th harmonic + slight celestial drift
+
+    const nasaDroneGain = audioContext.createGain();
+    nasaDroneGain.gain.value = 0.14;
+
+    nasaNoiseNode.connect(nasaFilter1);
+    nasaNoiseNode.connect(nasaFilter2);
+    nasaFilter1.connect(nasaSpaceGain);
+    nasaFilter2.connect(nasaSpaceGain);
+
+    nasaDroneOsc1.connect(nasaDroneGain);
+    nasaDroneOsc2.connect(nasaDroneGain);
+    nasaDroneGain.connect(nasaSpaceGain);
+
+    nasaSpaceGain.connect(masterGain);
 
     const stereoMerger = audioContext.createChannelMerger(2);
 
@@ -831,6 +963,11 @@ function createAudioEngine() {
     leftOscillator.start();
     rightOscillator.start();
     windNode.start();
+    nasaNoiseNode.start();
+    nasaLfo1.start();
+    nasaLfo2.start();
+    nasaDroneOsc1.start();
+    nasaDroneOsc2.start();
 
     audioInitialized = true;
 
@@ -968,7 +1105,7 @@ function render(now) {
     const targetAudioBlend = soundEnabled ? 1.0 : 0.0;
     currentAudioBlend += (targetAudioBlend - currentAudioBlend) * 0.03;
 
-    // Synchronize cosmic wind breath with the exact 14-second shader breath cycle
+    // Synchronize cosmic wind breath & NASA space telemetry swells with the 14-second shader breath cycle
     if (
         soundEnabled &&
         audioContext &&
@@ -982,6 +1119,10 @@ function render(now) {
 
         windGain.gain.setTargetAtTime(0.045 + 0.075 * smoothBreath, audioNow, 0.15);
         windFilter.frequency.setTargetAtTime(95 + 65 * smoothBreath, audioNow, 0.15);
+
+        if (nasaSpaceGain) {
+            nasaSpaceGain.gain.setTargetAtTime(0.065 + 0.055 * smoothBreath, audioNow, 0.25);
+        }
     }
 
     if (touchState.intensity > 0.001) {
