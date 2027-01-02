@@ -106,6 +106,7 @@ if (!gl) {
 
 const SESSION_DURATION = 45 * 60;
 const TRANSITION_DURATION = 45 * 60;
+const FADE_OUT_DURATION = 120; // Last 2 minutes smooth cool-down
 
 let sessionStartTime = 0;
 let sessionFinished = false;
@@ -155,6 +156,7 @@ uniform float u_time;
 uniform vec2 u_tilt;
 uniform vec3 u_touch;
 uniform float u_audioActive;
+uniform float u_sessionFade;
 
 #define PI 3.14159265359
 
@@ -165,6 +167,10 @@ float hash(vec2 p) {
         sin(dot(p, vec2(127.1, 311.7)))
         * 43758.5453123
     );
+}
+
+vec2 hash2(vec2 p) {
+    return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453);
 }
 
 float noise(vec2 p) {
@@ -217,6 +223,25 @@ float filament(vec2 p, float phase, float speed) {
     );
 
     return exp(-abs(wave) * 5.0);
+}
+
+/*
+   Subtle background starlight / cosmic dust field
+*/
+float starLayer(vec2 uv, float scale, float seed) {
+    vec2 grid = uv * scale;
+    vec2 id = floor(grid);
+    vec2 f = fract(grid) - 0.5;
+
+    vec2 rnd = hash2(id + seed);
+    vec2 offset = (rnd - 0.5) * 0.72;
+    float d = length(f - offset);
+
+    float presence = step(0.86, rnd.x);
+    float twinkle = 0.65 + 0.35 * sin(u_time * (0.4 + rnd.y * 0.8) + rnd.x * 62.8);
+    float size = 0.032 + 0.025 * rnd.y;
+
+    return presence * smoothstep(size, 0.0, d) * twinkle * (0.4 + 0.6 * rnd.y);
 }
 
 void main() {
@@ -418,6 +443,60 @@ void main() {
 
     color += coronaColor * coronaIntensity * 0.16;
 
+    /*
+       6. RARE SOLAR PROMINENCES (MAGNETIC LOOPS EVERY ~18 SECONDS).
+    */
+    float promCycle = u_time / 18.0;
+    float promIndex = floor(promCycle);
+    float promPhase = fract(promCycle);
+
+    float promEnvelope = sin(promPhase * PI);
+    promEnvelope = pow(max(0.0, promEnvelope), 2.2);
+
+    float promAngle = hash(vec2(promIndex, 13.7)) * 2.0 * PI - PI;
+    float angDiff = atan(sin(coreAngle - promAngle), cos(coreAngle - promAngle));
+
+    float loopSpan = 0.13 + 0.05 * hash(vec2(promIndex, 4.1));
+    float loopArch = cos(clamp(angDiff / loopSpan, -1.0, 1.0) * PI * 0.5);
+    float loopHeight = (0.005 + 0.022 * promEnvelope) * pow(max(0.0, loopArch), 1.4);
+
+    float loopWobble = (fbm(vec2(angDiff * 18.0, u_time * 0.6)) - 0.5) * 0.003;
+    float loopDist = abs(edge - (loopHeight + loopWobble));
+    float loopMask = exp(-loopDist * 420.0) * step(abs(angDiff), loopSpan);
+
+    float promIntensity = loopMask * promEnvelope * (0.75 + 0.35 * breathFactor);
+    vec3 promColor = mix(vec3(0.98, 0.24, 0.04), vec3(1.0, 0.62, 0.22), promEnvelope * 0.7);
+
+    color += promColor * promIntensity * 0.55;
+
+    /*
+       7. GRAVITATIONAL MICROLENSING BACKGROUND DUST & DISTANT STARS.
+       Ultra-faint so it never distracts, curving softly around the event horizon.
+    */
+    float einsteinRadius = HORIZON * 0.62;
+    float lensFactor = 1.0 - (einsteinRadius * einsteinRadius) / max(dist * dist, HORIZON * HORIZON);
+    vec2 lensedUV = uv * lensFactor - u_tilt * 0.03;
+
+    vec2 drift1 = vec2(u_time * 0.0032, -u_time * 0.0018);
+    vec2 drift2 = vec2(-u_time * 0.0021, u_time * 0.0026);
+
+    float starsFar = starLayer(lensedUV + drift1, 9.5, 11.3);
+    float starsNear = starLayer(lensedUV + drift2, 5.8, 47.9);
+
+    // Subtle Einstein ring brightening right outside the horizon
+    float einsteinBoost = 1.0 + 0.65 * exp(-edge * 16.0);
+    float horizonClearance = smoothstep(HORIZON + 0.004, HORIZON + 0.035, dist);
+
+    float dustField = (starsFar * 0.65 + starsNear * 0.85) * einsteinBoost * horizonClearance;
+    vec3 starTint = mix(vec3(0.85, 0.78, 0.75), vec3(0.95, 0.65, 0.52), exp(-edge * 12.0));
+
+    color += starTint * dustField * 0.055;
+
+    /*
+       8. END-OF-SESSION SMOOTH COOL-DOWN INTO OLED BLACKNESS.
+    */
+    color *= u_sessionFade;
+
     gl_FragColor = vec4(max(color * antiAliasEdge, vec3(0.0)), 1.0);
 }
 `;
@@ -488,6 +567,7 @@ const timeLocation = gl.getUniformLocation(program, "u_time");
 const tiltLocation = gl.getUniformLocation(program, "u_tilt");
 const touchLocation = gl.getUniformLocation(program, "u_touch");
 const audioActiveLocation = gl.getUniformLocation(program, "u_audioActive");
+const sessionFadeLocation = gl.getUniformLocation(program, "u_sessionFade");
 
 /* =========================================================
    MOTION / TOUCH / DEVICE ORIENTATION
@@ -576,17 +656,20 @@ canvas.addEventListener("mousedown", event => {
 
 /* =========================================================
    AUDIO ENGINE
-   55 Hz bass + binaural difference 10 -> 4 Hz
+   55 Hz bass + binaural difference 10 -> 4 Hz + Cosmic Wind Breath
 ========================================================= */
 
 let audioContext = null;
 let masterGain = null;
 let bassGain = null;
 let binauralGain = null;
+let windGain = null;
+let windFilter = null;
 
 let bassOscillator = null;
 let leftOscillator = null;
 let rightOscillator = null;
+let windNode = null;
 
 let soundEnabled = false;
 let audioInitialized = false;
@@ -607,6 +690,20 @@ function getBeatFrequency() {
     return 10 - 6 * smooth;
 }
 
+function getSessionFadeFactor() {
+    if (!sessionStarted) return 1.0;
+    if (sessionFinished) return 0.0;
+    if (!sessionStartTime) return 1.0;
+
+    const elapsed = (Date.now() - sessionStartTime) / 1000;
+    const remaining = SESSION_DURATION - elapsed;
+
+    if (remaining <= 0) return 0.0;
+    if (remaining >= FADE_OUT_DURATION) return 1.0;
+
+    return smoothstep01(remaining / FADE_OUT_DURATION);
+}
+
 function updateAudioFrequency() {
     if (
         !audioContext ||
@@ -623,6 +720,34 @@ function updateAudioFrequency() {
 
     leftOscillator.frequency.setTargetAtTime(220, now, 0.25);
     rightOscillator.frequency.setTargetAtTime(220 + beat, now, 0.25);
+
+    // Smoothly fade master volume along with visual cool-down in the final 2 minutes
+    const fade = getSessionFadeFactor();
+    masterGain.gain.setTargetAtTime(Math.max(0.0001, 0.18 * fade), now, 0.35);
+}
+
+function createCosmicWindBuffer(ctx) {
+    const sampleRate = ctx.sampleRate;
+    const length = sampleRate * 6;
+    const buffer = ctx.createBuffer(1, length, sampleRate);
+    const data = buffer.getChannelData(0);
+
+    // Brown/pinkish low-rumble noise
+    let lastOut = 0.0;
+    for (let i = 0; i < length; i++) {
+        const white = Math.random() * 2 - 1;
+        lastOut = (lastOut + (0.02 * white)) / 1.02;
+        data[i] = lastOut * 3.2;
+    }
+
+    // Crossfade start and end for seamless looping
+    const fadeSamples = Math.floor(sampleRate * 0.5);
+    for (let i = 0; i < fadeSamples; i++) {
+        const t = i / fadeSamples;
+        data[i] = data[i] * t + data[length - fadeSamples + i] * (1 - t);
+    }
+
+    return buffer;
 }
 
 function createAudioEngine() {
@@ -637,6 +762,7 @@ function createAudioEngine() {
     masterGain = audioContext.createGain();
     bassGain = audioContext.createGain();
     binauralGain = audioContext.createGain();
+    windGain = audioContext.createGain();
 
     const compressor = audioContext.createDynamicsCompressor();
 
@@ -650,6 +776,7 @@ function createAudioEngine() {
 
     bassGain.gain.value = 0.8;
     binauralGain.gain.value = 0.65;
+    windGain.gain.value = 0.08;
 
     bassOscillator = audioContext.createOscillator();
     leftOscillator = audioContext.createOscillator();
@@ -662,6 +789,16 @@ function createAudioEngine() {
     bassOscillator.frequency.value = 55;
     leftOscillator.frequency.value = 220;
     rightOscillator.frequency.value = 230;
+
+    // Cosmic wind filtered noise
+    windNode = audioContext.createBufferSource();
+    windNode.buffer = createCosmicWindBuffer(audioContext);
+    windNode.loop = true;
+
+    windFilter = audioContext.createBiquadFilter();
+    windFilter.type = "lowpass";
+    windFilter.frequency.value = 135;
+    windFilter.Q.value = 0.7;
 
     const stereoMerger = audioContext.createChannelMerger(2);
 
@@ -683,12 +820,17 @@ function createAudioEngine() {
     stereoMerger.connect(binauralGain);
     binauralGain.connect(masterGain);
 
+    windNode.connect(windFilter);
+    windFilter.connect(windGain);
+    windGain.connect(masterGain);
+
     masterGain.connect(compressor);
     compressor.connect(audioContext.destination);
 
     bassOscillator.start();
     leftOscillator.start();
     rightOscillator.start();
+    windNode.start();
 
     audioInitialized = true;
 
@@ -826,6 +968,22 @@ function render(now) {
     const targetAudioBlend = soundEnabled ? 1.0 : 0.0;
     currentAudioBlend += (targetAudioBlend - currentAudioBlend) * 0.03;
 
+    // Synchronize cosmic wind breath with the exact 14-second shader breath cycle
+    if (
+        soundEnabled &&
+        audioContext &&
+        audioContext.state === "running" &&
+        windGain &&
+        windFilter
+    ) {
+        const slowBreath = 0.5 + 0.5 * Math.sin(smoothTime * 0.45);
+        const smoothBreath = slowBreath * slowBreath * (3.0 - 2.0 * slowBreath);
+        const audioNow = audioContext.currentTime;
+
+        windGain.gain.setTargetAtTime(0.045 + 0.075 * smoothBreath, audioNow, 0.15);
+        windFilter.frequency.setTargetAtTime(95 + 65 * smoothBreath, audioNow, 0.15);
+    }
+
     if (touchState.intensity > 0.001) {
         touchState.intensity *= 0.94;
 
@@ -843,11 +1001,14 @@ function render(now) {
         touchState.y += (centerY - touchState.y) * 0.025;
     }
 
+    const sessionFade = getSessionFadeFactor();
+
     gl.uniform2f(resolutionLocation, canvas.width, canvas.height);
     gl.uniform1f(timeLocation, smoothTime);
     gl.uniform2f(tiltLocation, currentTilt.x, currentTilt.y);
     gl.uniform3f(touchLocation, touchState.x, touchState.y, touchState.intensity);
     gl.uniform1f(audioActiveLocation, currentAudioBlend);
+    gl.uniform1f(sessionFadeLocation, sessionFade);
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
 
