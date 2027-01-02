@@ -47,7 +47,7 @@ html, body {
     background: #000000;
     padding: 24px;
     text-align: center;
-    transition: opacity 1.5s ease;
+    transition: opacity 2.6s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 #overlay.hidden {
@@ -135,7 +135,7 @@ var fragmentShaderSource = [
     "uniform vec2 u_resolution;",
     "uniform float u_time;",
     "uniform float u_seed;",
-    "uniform vec2 u_tilt;",
+    "uniform float u_audioActive;",
     "uniform float u_sessionFade;",
     "#define PI 3.14159265359",
     "const float HORIZON = 0.345;",
@@ -145,7 +145,8 @@ var fragmentShaderSource = [
     "float noise(vec2 p) {",
     "    vec2 i = floor(p);",
     "    vec2 f = fract(p);",
-    "    f = f * f * (3.0 - 2.0 * f);",
+    "    /* Quintic C2 interpolation for ultra-silky, organic fluid transitions */",
+    "    f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);",
     "    float a = hash(i);",
     "    float b = hash(i + vec2(1.0, 0.0));",
     "    float c = hash(i + vec2(0.0, 1.0));",
@@ -162,84 +163,69 @@ var fragmentShaderSource = [
     "    }",
     "    return value;",
     "}",
-    "/* Multi-octave turbulent ridge filaments */",
-    "float plasmaRidges(vec2 p, float sharpness) {",
+    "/* Smooth counter-clockwise rotation helper */",
+    "vec2 rotCCW(vec2 v, float a) {",
+    "    float s = sin(a);",
+    "    float c = cos(a);",
+    "    return vec2(v.x * c - v.y * s, v.x * s + v.y * c);",
+    "}",
+    "/* Multi-octave turbulent ridge filaments with ultra-slow non-commensurate rotational shear */",
+    "float plasmaRidges(vec2 p, float sharpness, float time, float seed) {",
     "    float value = 0.0;",
     "    float amp = 0.54;",
     "    float weight = 1.0;",
     "    for (int i = 0; i < 5; i++) {",
+    "        float fi = float(i);",
     "        float n = 1.0 - abs(noise(p) * 2.0 - 1.0);",
     "        n = pow(clamp(n, 0.0, 1.0), sharpness) * weight;",
     "        weight = clamp(n * 2.15, 0.0, 1.0);",
     "        value += n * amp;",
-    "        p = mat2(1.62, 1.24, -1.24, 1.62) * p + vec2(11.3, 6.7);",
+    "        float octAngle = 0.6435011 + fi * 0.381966 + time * (0.0016 + fi * 0.0007);",
+    "        p = rotCCW(p, octAngle) * 2.04 + vec2(11.31 + seed * 0.13, 6.73 - fi * 2.91);",
     "        amp *= 0.48;",
     "    }",
     "    return value;",
     "}",
-    "/* Advected magneto-thermal flow: curl field, backtraced parcels and multi-scale temperature structure */",
-    "vec2 plasmaVelocity(vec2 p, float time, float seed) {",
-    "    float e = 0.035;",
-    "    /* Small temporal drift only; no permanent upward/downward bias. */",
-    "    vec2 drift = vec2(time * 0.006, -time * 0.004);",
-    "    float px1 = fbm(p + vec2(e, 0.0) + drift + vec2(seed));",
-    "    float px0 = fbm(p - vec2(e, 0.0) + drift + vec2(seed));",
-    "    float py1 = fbm(p + vec2(0.0, e) + drift + vec2(seed));",
-    "    float py0 = fbm(p - vec2(0.0, e) + drift + vec2(seed));",
-    "    vec2 curl = vec2((py1 - py0) / (2.0 * e), -(px1 - px0) / (2.0 * e));",
-    "    vec2 largeDrift = vec2(fbm(p * 0.31 + drift * 0.42 + vec2(seed * 0.7)), fbm(p * 0.31 - drift * 0.36 + vec2(seed * 1.3))) - 0.5;",
-    "    return curl * 0.58 + largeDrift * 0.24;",
+    "/* Deep, slow, hypnotic CCW swirling + outward-flowing plasma & molten lava */",
+    "float ccwLavaField(vec2 p, vec2 dir, float edge, float time, float scale, float sharp, float seedOff, float ccwSpeed, float radialSpeed) {",
+    "    float ccwAngle = time * ccwSpeed * (1.0 - 0.32 * clamp(edge, 0.0, 1.2));",
+    "    vec2 pRot = rotCCW(p, -ccwAngle);",
+    "    vec2 dirRot = rotCCW(dir, -ccwAngle);",
+    "    vec2 tangentRot = vec2(-dirRot.y, dirRot.x);",
+    "    vec2 q = pRot * scale + vec2(seedOff * 1.37, -seedOff * 0.89);",
+    "    vec2 w1 = vec2(",
+    "        fbm(q * 0.66 + vec2(time * 0.0058, -time * 0.0046) + seedOff * 0.17),",
+    "        fbm(q * 0.66 - vec2(time * 0.0052, time * 0.0066) + vec2(4.73, 9.17))",
+    "    ) - 0.5;",
+    "    vec2 w2 = vec2(",
+    "        fbm(rotCCW(q * 1.41, -time * 0.0078) + w1 * 1.75 - vec2(time * 0.0071, time * 0.0036)),",
+    "        fbm(rotCCW(q * 1.41, time * 0.0054) - w1 * 1.75 + vec2(time * 0.0043, time * 0.0074) + vec2(8.31, 2.47))",
+    "    ) - 0.5;",
+    "    float eddyShear = (w1.x - w1.y) * 0.38;",
+    "    vec2 flow = -dirRot * (time * radialSpeed) - tangentRot * (time * radialSpeed * eddyShear);",
+    "    vec2 turb = q + w1 * 1.65 + w2 * 0.95 + flow;",
+    "    return plasmaRidges(turb, sharp, time, seedOff);",
     "}",
-    "float cartesianFlameField(vec2 p, float time, float scale, float sharp, float seedOff, vec2 driftVec) {",
-    "    float flowTime = time * 1.42;",
-    "    /* Differential counter-clockwise orbital transport around the black horizon. */",
-    "    float radius = length(p);",
-    "    /* Fast but continuous differential orbit: roughly one revolution every 4-6 seconds. */",
-    "    float angularSpeed = 0.72 + 0.22 / (0.42 + radius);",
-    "    float orbitAngle = -flowTime * angularSpeed;",
-    "    float orbitC = cos(orbitAngle);",
-    "    float orbitS = sin(orbitAngle);",
-    "    vec2 orbitP = vec2(orbitC * p.x - orbitS * p.y, orbitS * p.x + orbitC * p.y);",
-    "    vec2 q = orbitP * scale + vec2(seedOff, -seedOff * 0.71);",
-    "    /* Turbulent cross-flow distorts the orbit; it no longer dictates a vertical rise. */",
-    "    for (int step = 0; step < 2; step++) {",
-    "        float st = flowTime - float(step) * 0.13;",
-    "        vec2 velocity = plasmaVelocity(q * 0.43, st, seedOff * 0.13) * (0.13 + scale * 0.0028);",
-    "        q -= velocity * 0.13;",
-    "    }",
-    "    vec2 shear = vec2(fbm(q * 0.42 + vec2(flowTime * 0.31, seedOff)), fbm(q * 0.42 - vec2(seedOff, flowTime * 0.27))) - 0.5;",
-    "    float localShear = sin(flowTime * 0.19 + seedOff);",
-    "    vec2 thermalCoord = q + shear * (1.05 + scale * 0.021) + driftVec * localShear * 0.42;",
-    "    float broadHeat = fbm(thermalCoord * 0.56 + vec2(flowTime * 0.13, -flowTime * 0.095));",
-    "    float midHeat = fbm(thermalCoord * 1.17 + shear * 1.05 - vec2(flowTime * 0.22, flowTime * 0.15));",
-    "    float fineHeat = fbm(thermalCoord * 2.45 - shear * 1.35 + vec2(flowTime * 0.39, -flowTime * 0.31));",
-    "    float microHeat = noise(thermalCoord * 6.8 + shear * 2.1 + vec2(-flowTime * 0.61, flowTime * 0.47));",
-    "    float ridges = plasmaRidges(thermalCoord + shear * 0.88, sharp);",
-    "    float thermal = broadHeat * 0.24 + midHeat * 0.32 + fineHeat * 0.22 + microHeat * 0.12 + ridges * 0.62;",
-    "    /* Broken thermal fronts, sharp hot knots and rapidly shearing filaments. */",
-    "    float hotChannels = smoothstep(0.43, 0.76, thermal);",
-    "    float hotKnots = pow(smoothstep(0.57, 0.91, midHeat * 0.58 + fineHeat * 0.42), 1.7);",
-    "    float coolingCrust = smoothstep(0.30, 0.65, broadHeat) * (1.0 - smoothstep(0.48, 0.82, fineHeat));",
-    "    return clamp(hotChannels * (0.48 + 0.52 * ridges) + hotKnots * 0.34 + coolingCrust * 0.11, 0.0, 1.0);",
-    "}",
-    "/* Aperiodic, never-repeating intertwined magnetic loops & coronal arches */",
+    "/* Slow, smooth, non-repeating magnetic loops drifting CCW around the rim */",
     "float computeMagneticLoops(float coreAngle, float edge, float time, float seed, float breathFactor) {",
     "    float total = 0.0;",
     "    for (int k = 0; k < 8; k++) {",
     "        float fk = float(k);",
-    "        /* Continuous noise-driven evolution replaces repeating loop cycles. */",
-    "        float fieldA = fbm(vec2(time * (0.009 + fk * 0.0011) + seed * 0.17 + fk * 5.3, -time * 0.006 + fk * 2.7));",
-    "        float fieldB = fbm(vec2(-time * 0.005 + seed * 0.11 + fk * 7.1, time * 0.008 + fk * 3.9));",
-    "        float env = smoothstep(0.30, 0.73, fieldA);",
-    "        float ang = (fieldB * 2.0 - 1.0) * PI;",
+    "        float rate = 0.0135 - fk * 0.00125;",
+    "        float cycle = time * rate + seed * (1.193 + fk * 0.577) + fk * 2.71828;",
+    "        float idx = floor(cycle);",
+    "        float ph  = fract(cycle);",
+    "        float env = pow(max(0.0, sin(ph * PI)), 2.4);",
+    "        float baseAng = fract(idx * (0.61803398875 + fk * 0.171572875) + seed * 0.3171) * 2.0 * PI - PI;",
+    "        float ang = baseAng + time * (0.014 + 0.005 * hash(vec2(idx, fk))) + ph * 0.11;",
     "        float dAng = atan(sin(coreAngle - ang), cos(coreAngle - ang));",
-    "        float span = 0.095 + 0.125 * fbm(vec2(time * 0.004 + fk * 4.1, seed + fk * 3.1));",
-    "        float skew = (fbm(vec2(time * 0.013 + fk * 6.7, seed * 0.23 + fk)) - 0.5) * 0.09;",
+    "        float span = 0.095 + 0.125 * hash(vec2(idx, seed + fk * 3.13));",
+    "        float skew = (hash(vec2(idx, seed + fk * 6.71)) - 0.5) * 0.07 * ph;",
     "        float normAng = (dAng - skew) / span;",
     "        if (abs(normAng) < 1.35) {",
     "            float arch = cos(clamp(normAng, -1.0, 1.0) * PI * 0.5);",
-    "            float peakH = (0.016 + (0.046 + 0.040 * fieldB) * env) * pow(max(0.0, arch), 1.15);",
-    "            float eddy = (fbm(vec2(dAng * 13.0 + fieldA * 8.0, time * 0.30 - edge * 20.0 + fk)) - 0.5) * 0.015;",
+    "            float peakH = (0.016 + (0.046 + 0.040 * hash(vec2(idx, seed + fk * 8.93))) * env) * pow(max(0.0, arch), 1.15);",
+    "            float eddy = (fbm(vec2(dAng * 13.0 + idx * 1.73, time * 0.09 - edge * 20.0)) - 0.5) * 0.015;",
     "            float dMain = abs(edge - (peakH + eddy));",
     "            float dSub1 = abs(edge - (peakH * 0.70 - eddy * 0.95));",
     "            float dSub2 = abs(edge - (peakH * 1.22 + eddy * 1.30));",
@@ -247,7 +233,7 @@ var fragmentShaderSource = [
     "            float strand2 = exp(-dSub1 * 360.0) * 0.70;",
     "            float strand3 = exp(-dSub2 * 420.0) * 0.48;",
     "            float loopFade = smoothstep(1.35, 0.80, abs(normAng)) * smoothstep(0.0, 0.002, edge);",
-    "            total += (strand1 + strand2 + strand3) * loopFade * env * (0.55 + 0.40 * fbm(vec2(time * 0.007 + fk, seed + fk * 1.3)));",
+    "            total += (strand1 + strand2 + strand3) * loopFade * env * (0.55 + 0.40 * hash(vec2(idx, fk + 1.31)));",
     "        }",
     "    }",
     "    return total * (0.85 + 0.30 * breathFactor);",
@@ -264,73 +250,68 @@ var fragmentShaderSource = [
     "    }",
     "    float pixelWidth = 1.0 / minRes;",
     "    float antiAliasEdge = smoothstep(HORIZON, HORIZON + pixelWidth * 1.35, dist);",
-    "    vec2 tiltedUV = uv - u_tilt * 0.045;",
     "    vec2 dir = uv / max(dist, 0.0001);",
     "    float coreAngle = atan(uv.y, uv.x);",
     "    float edge = dist - HORIZON;",
-    "    /* Autonomous magneto-thermal plasma envelope; visual simulation remains primary */",
-    "    float plasmaEnvelope = fbm(vec2(u_time * 0.037 + u_seed * 0.071, -u_time * 0.029 + u_seed * 0.113));",
-    "    float breathFactor = smoothstep(0.28, 0.76, plasmaEnvelope);",
-    "    /* 2. COUNTER-CLOCKWISE ORBITAL TRANSPORT FOR THE WHOLE PLASMA CLOUD. */",
-    "    float fieldRadius = length(tiltedUV);",
-    "    float fieldAngle = atan(tiltedUV.y, tiltedUV.x);",
-    "    float fieldAngularSpeed = 0.72 + 0.22 / (0.42 + fieldRadius);",
-    "    float fieldPhase = u_time * 1.42 * fieldAngularSpeed;",
-    "    vec2 orbitalUV = fieldRadius * vec2(cos(fieldAngle - fieldPhase), sin(fieldAngle - fieldPhase));",
-    "    /* Residual cross-flow is turbulent, not a persistent upward drift. */",
+    "    /* Deep, unhurried meditative breathing (~19s cycle) synced with audio */",
+    "    float slowBreath = 0.5 + 0.5 * sin(u_time * 0.33);",
+    "    float smoothBreath = slowBreath * slowBreath * (3.0 - 2.0 * slowBreath);",
+    "    float breathFactor = mix(0.5, smoothBreath, u_audioActive);",
+    "    /* 2. SLOW CCW SWIRLING & NON-REPEATING OMNIDIRECTIONAL RADIAL SPREAD */",
+    "    vec2 uvCCW1 = rotCCW(uv, -u_time * 0.011);",
+    "    vec2 uvCCW2 = rotCCW(uv, -u_time * 0.017);",
     "    vec2 warpFieldA = vec2(",
-    "        fbm(orbitalUV * 2.2 + vec2(u_time * 0.031, -u_time * 0.024) + u_seed * 0.23) - 0.5,",
-    "        fbm(orbitalUV * 2.2 - vec2(u_time * 0.026, u_time * 0.034) + vec2(5.4, 8.7)) - 0.5",
+    "        fbm(uvCCW1 * 2.2 + vec2(u_time * 0.0047, -u_time * 0.0037) + u_seed * 0.23) - 0.5,",
+    "        fbm(uvCCW1 * 2.2 - vec2(u_time * 0.0041, u_time * 0.0053) + vec2(5.41, 8.73)) - 0.5",
     "    );",
     "    vec2 warpFieldB = vec2(",
-    "        fbm(orbitalUV * 4.8 + warpFieldA * 1.7 + vec2(-u_time * 0.046, u_time * 0.039)) - 0.5,",
-    "        fbm(orbitalUV * 4.8 - warpFieldA * 1.7 - vec2(u_time * 0.040, u_time * 0.047) + vec2(3.1, 6.8)) - 0.5",
+    "        fbm(uvCCW2 * 4.8 + warpFieldA * 1.7 + vec2(-u_time * 0.0067, u_time * 0.0057)) - 0.5,",
+    "        fbm(uvCCW2 * 4.8 - warpFieldA * 1.7 - vec2(u_time * 0.0061, u_time * 0.0071) + vec2(3.13, 6.89)) - 0.5",
     "    );",
-    "    vec2 warpedPos = orbitalUV + warpFieldA * (0.18 + 0.34 * edge) + warpFieldB * (0.08 + 0.18 * edge);",
+    "    vec2 warpedPos = uv + warpFieldA * (0.18 + 0.34 * edge) + warpFieldB * (0.08 + 0.18 * edge);",
     "    float warpedEdge = max(0.0, length(warpedPos) - HORIZON);",
-    "    /* Use isotropic radial budget bounded by the shorter axis (0.495 - HORIZON) so top/bottom plumes never over-elongate */",
     "    vec2 absDir = max(abs(dir), vec2(0.0001));",
     "    float distToScreenEdge = min(halfBounds.x / absDir.x, halfBounds.y / absDir.y);",
     "    float safeViewportLimit = distToScreenEdge * 0.990;",
     "    float isotropicBudget = max(0.08, min(halfBounds.x, halfBounds.y) * 0.985 - HORIZON);",
-    "    float chaoticSpread = 0.62 + 0.52 * fbm(dir * 2.1 + warpFieldA * 1.5 + u_seed * 0.37);",
+    "    vec2 dirCCW = rotCCW(dir, -u_time * 0.0095);",
+    "    float chaoticSpread = 0.62 + 0.52 * fbm(dirCCW * 2.1 + warpFieldA * 1.5 + u_seed * 0.37);",
     "    float wideNorm = warpedEdge / max(0.035, isotropicBudget * chaoticSpread * (0.95 + 0.08 * breathFactor));",
-    "    /* 3. MULTI-SCALE CARTESIAN MOLTEN LAVA & TORN OUTER FLAME TENDRILS */",
-    "    float macroLava  = cartesianFlameField(tiltedUV, u_time, 3.2, 2.35, u_seed * 0.17, vec2(0.018, -0.014));",
-    "    float midLava    = cartesianFlameField(tiltedUV, u_time * 1.15, 6.6, 3.05, u_seed * 0.37 + 4.9, vec2(-0.024, 0.019));",
-    "    float fineSparks = cartesianFlameField(tiltedUV, u_time * 0.92, 13.4, 3.85, u_seed * 0.61 + 9.3, vec2(0.031, 0.025));",
-    "    /* Natural stochastic breakup: inner region is rich tangled plasma, outer region fractures into isolated wisps */",
+    "    /* 3. MULTI-SCALE SLOW CCW MOLTEN LAVA & TORN OUTER FLAME TENDRILS */",
+    "    float macroLava  = ccwLavaField(uv, dir, edge, u_time, 3.2, 2.35, u_seed * 0.17, 0.014, 0.016);",
+    "    float midLava    = ccwLavaField(uv, dir, edge, u_time, 6.6, 3.05, u_seed * 0.37 + 4.91, 0.020, 0.022);",
+    "    float fineSparks = ccwLavaField(uv, dir, edge, u_time, 13.4, 3.85, u_seed * 0.61 + 9.37, 0.027, 0.029);",
     "    float rawNetwork = macroLava * 0.56 + midLava * 0.50 + fineSparks * 0.42;",
-    "    float spatialErosion = smoothstep(0.08, 1.06, wideNorm) * 0.67;",
-    "    float tornTendrils = smoothstep(spatialErosion, spatialErosion + 0.31, rawNetwork);",
+    "    float spatialErosion = smoothstep(0.10, 1.18, wideNorm) * 0.58;",
+    "    float tornTendrils = smoothstep(spatialErosion, spatialErosion + 0.44, rawNetwork);",
     "    float wideAttenuation = exp(-wideNorm * 1.42);",
-    "    float emberGlow = fbm(warpedPos * 3.8 + vec2(u_time * 0.022, -u_time * 0.018)) * exp(-wideNorm * 1.80) * 0.46;",
+    "    vec2 radialGlowCoord = rotCCW(uv, -u_time * 0.013) * 3.8 - dir * (u_time * 0.018) + warpFieldA * 0.9;",
+    "    float emberGlow = fbm(radialGlowCoord + u_seed * 0.19) * exp(-wideNorm * 1.72) * 0.48;",
     "    float filamentEnergy = (rawNetwork * wideAttenuation * 1.18 + tornTendrils * (midLava * 0.55 + fineSparks * 0.48) * exp(-wideNorm * 1.08)) * tornTendrils;",
     "    filamentEnergy += emberGlow;",
     "    filamentEnergy *= (0.92 + 0.16 * breathFactor);",
-    "    /* 4. RAZOR-SHARP BOILING SOLAR RIM & CORONAL MAGNETIC LOOPS */",
-    "    float ccwSpin = u_time * 1.12;",
+    "    /* 4. RAZOR-SHARP BOILING SOLAR RIM (SLOW CCW) & CORONAL MAGNETIC LOOPS */",
+    "    float ccwSpin = u_time * 0.023;",
     "    float spinAngle = coreAngle - ccwSpin;",
-    "    float rimTurb1 = fbm(vec2(cos(spinAngle), sin(spinAngle)) * 3.4 - vec2(edge * 16.0, u_time * 0.31));",
-    "    float rimTurb2 = plasmaRidges(vec2(cos(spinAngle * 2.0 + 1.3), sin(spinAngle * 2.0 + 1.3)) * 5.2 - vec2(edge * 27.0, -u_time * 0.39), 2.4);",
-    "    float rimReach = 0.0038 + rimTurb1 * 0.014 + rimTurb2 * 0.011;",
+    "    float rimTurb1 = fbm(vec2(cos(spinAngle), sin(spinAngle)) * 3.4 - vec2(edge * 11.0, u_time * 0.018));",
+    "    float rimTurb2 = plasmaRidges(vec2(cos(spinAngle * 2.0 + 1.31), sin(spinAngle * 2.0 + 1.31)) * 5.2 - vec2(edge * 20.0, -u_time * 0.026), 2.4, u_time, u_seed);",
+    "    float rimReach = 0.0055 + rimTurb1 * 0.0095 + rimTurb2 * 0.0075;",
     "    float rimGlow = exp(-edge / max(0.0018, rimReach)) * (0.90 + 0.55 * rimTurb2);",
-    "    float razorEdge = exp(-edge * (205.0 + 95.0 * rimTurb2)) * (0.86 + 0.72 * rimTurb1);",
+    "    float razorEdge = exp(-edge * 240.0) * 1.28;",
     "    float rimIntensity = (rimGlow + razorEdge) * (0.94 + 0.12 * breathFactor);",
     "    float loopIntensity = computeMagneticLoops(coreAngle, edge, u_time, u_seed, breathFactor);",
-    "    /* 5. NATURAL THERMAL SPECTRUM (DEEP RUBY-CRIMSON -> FIERY LAVA ORANGE -> MOLTEN AMBER -> WHITE-GOLD CORE) */",
-    "    vec3 colDeepRuby     = vec3(0.22, 0.003, 0.0008);",
-    "    vec3 colCrimsonFire  = vec3(0.72, 0.025, 0.002);",
-    "    vec3 colLavaOrange   = vec3(1.00, 0.19, 0.006);",
-    "    vec3 colBrightAmber  = vec3(1.00, 0.47, 0.045);",
-    "    vec3 colWhiteGold    = vec3(1.00, 0.78, 0.48);",
+    "    /* 5. NATURAL THERMAL SPECTRUM */",
+    "    vec3 colDeepRuby     = vec3(0.28, 0.006, 0.0012);",
+    "    vec3 colCrimsonFire  = vec3(0.68, 0.045, 0.004);",
+    "    vec3 colLavaOrange   = vec3(0.98, 0.26, 0.015);",
+    "    vec3 colBrightAmber  = vec3(1.00, 0.62, 0.11);",
+    "    vec3 colWhiteGold    = vec3(1.00, 0.94, 0.76);",
     "    float totalHeat = filamentEnergy * 1.05 + rimIntensity + loopIntensity * 1.08;",
     "    vec3 color = colDeepRuby    * smoothstep(0.018, 0.28, totalHeat) * 1.25;",
     "    color += colCrimsonFire * smoothstep(0.10, 0.52, totalHeat) * 1.15;",
     "    color += colLavaOrange  * smoothstep(0.26, 0.82, totalHeat) * 1.15;",
     "    color += colBrightAmber * smoothstep(0.58, 1.24, totalHeat) * 0.98;",
-    "    color += colWhiteGold   * smoothstep(1.02, 1.78, totalHeat) * 0.52;",
-    "    /* Organic safety dissolution strictly inside physical screen borders */",
+    "    color += colWhiteGold   * smoothstep(1.02, 1.78, totalHeat) * 0.80;",
     "    float screenSafety = 1.0 - smoothstep(safeViewportLimit * 0.88, safeViewportLimit, dist);",
     "    color *= screenSafety * screenSafety;",
     "    color *= u_sessionFade;",
@@ -399,13 +380,10 @@ gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
 var resolutionLocation = gl.getUniformLocation(program, "u_resolution");
 var timeLocation = gl.getUniformLocation(program, "u_time");
 var seedLocation = gl.getUniformLocation(program, "u_seed");
-var tiltLocation = gl.getUniformLocation(program, "u_tilt");
+var audioActiveLocation = gl.getUniformLocation(program, "u_audioActive");
 var sessionFadeLocation = gl.getUniformLocation(program, "u_sessionFade");
 
 var SESSION_SEED = (Math.random() * 97.0) + ((Date.now() % 100000) * 0.0013);
-
-var targetTilt = { x: 0, y: 0 };
-var currentTilt = { x: 0, y: 0 };
 
 var wakeLock = null;
 
@@ -422,7 +400,6 @@ function requestWakeLock() {
 
 document.addEventListener("visibilitychange", function() {
     if (document.visibilityState === "visible") {
-        lastFrameTime = null;
         updateSessionTimer();
 
         if (sessionStarted && !sessionFinished) {
@@ -430,31 +407,6 @@ document.addEventListener("visibilitychange", function() {
         }
     }
 });
-
-function handleOrientation(event) {
-    if (event.gamma !== null && event.beta !== null) {
-        targetTilt.x = Math.max(-1, Math.min(1, event.gamma / 35));
-        targetTilt.y = Math.max(-1, Math.min(1, (event.beta - 45) / 40));
-    }
-}
-
-function initSensors() {
-    try {
-        if (
-            typeof DeviceOrientationEvent !== "undefined" &&
-            typeof DeviceOrientationEvent.requestPermission === "function"
-        ) {
-            DeviceOrientationEvent.requestPermission().then(function(permission) {
-                if (permission === "granted") {
-                    window.addEventListener("deviceorientation", handleOrientation);
-                }
-            }).catch(function() {});
-        } else if (typeof DeviceOrientationEvent !== "undefined") {
-            window.addEventListener("deviceorientation", handleOrientation);
-        }
-    } catch (error) {
-    }
-}
 
 var audioContext = null;
 var masterGain = null;
@@ -546,16 +498,16 @@ function updateAudioFrequency() {
     var progress = smoothstep01(getSessionProgress());
     var beat = 10 - 6 * progress;
 
-    leftOscillator.frequency.setTargetAtTime(220, now, 0.25);
-    rightOscillator.frequency.setTargetAtTime(220 + beat, now, 0.25);
+    leftOscillator.frequency.setTargetAtTime(220, now, 0.45);
+    rightOscillator.frequency.setTargetAtTime(220 + beat, now, 0.45);
 
     if (nasaWarmthFilter) {
         var targetWarmthFreq = 540 - 300 * progress;
-        nasaWarmthFilter.frequency.setTargetAtTime(targetWarmthFreq, now, 0.5);
+        nasaWarmthFilter.frequency.setTargetAtTime(targetWarmthFreq, now, 0.8);
     }
 
     var fade = getSessionFadeFactor();
-    masterGain.gain.setTargetAtTime(Math.max(0.0001, 0.19 * fade), now, 0.35);
+    masterGain.gain.setTargetAtTime(Math.max(0.0001, 0.19 * fade), now, 0.6);
 }
 
 function createCosmicWindBuffer(ctx) {
@@ -669,22 +621,22 @@ function scheduleNasaOrganicDrift() {
 
     var now = audioContext.currentTime;
     var progress = smoothstep01(getSessionProgress());
-    var glideTime = 6.0 + Math.random() * 9.0;
+    var glideTime = 9.0 + Math.random() * 12.0;
 
     var targetF1 = (165 + Math.random() * 220) * (1.0 - 0.25 * progress);
     var targetF2 = (275 + Math.random() * 310) * (1.0 - 0.30 * progress);
 
-    nasaFilter1.frequency.setTargetAtTime(targetF1, now, glideTime * 0.45);
-    nasaFilter2.frequency.setTargetAtTime(targetF2, now, glideTime * 0.55);
+    nasaFilter1.frequency.setTargetAtTime(targetF1, now, glideTime * 0.55);
+    nasaFilter2.frequency.setTargetAtTime(targetF2, now, glideTime * 0.65);
 
     var targetPan1 = (Math.random() * 1.7) - 0.85;
     var targetPan2 = (Math.random() * 1.7) - 0.85;
 
-    nasaPan1.setPan(targetPan1, now, glideTime * 0.5);
-    nasaPan2.setPan(targetPan2, now, glideTime * 0.6);
+    nasaPan1.setPan(targetPan1, now, glideTime * 0.6);
+    nasaPan2.setPan(targetPan2, now, glideTime * 0.7);
 
     var targetChoir = 0.04 + Math.random() * 0.11;
-    nasaDroneGain.gain.setTargetAtTime(targetChoir, now, glideTime * 0.5);
+    nasaDroneGain.gain.setTargetAtTime(targetChoir, now, glideTime * 0.6);
 
     nasaDriftTimer = setTimeout(scheduleNasaOrganicDrift, glideTime * 1000);
 }
@@ -703,7 +655,7 @@ function scheduleNextWhistler() {
 
     var now = audioContext.currentTime;
     var progress = smoothstep01(getSessionProgress());
-    var duration = 4.2 + Math.random() * 4.8;
+    var duration = 5.5 + Math.random() * 5.5;
 
     var maxIndex = Math.max(3, Math.floor(HARMONIC_55HZ_SERIES.length * (1.0 - 0.35 * progress)));
     var idxA = Math.floor(Math.random() * maxIndex);
@@ -730,13 +682,13 @@ function scheduleNextWhistler() {
     nasaWhistlerOsc.frequency.setValueAtTime(startFreq, now);
     nasaWhistlerOsc.frequency.exponentialRampToValueAtTime(endFreq, now + duration);
 
-    var peakVol = (0.016 + Math.random() * 0.014) * (1.0 - 0.25 * progress);
+    var peakVol = (0.015 + Math.random() * 0.013) * (1.0 - 0.25 * progress);
     nasaWhistlerGain.gain.cancelScheduledValues(now);
     nasaWhistlerGain.gain.setValueAtTime(0.0001, now);
-    nasaWhistlerGain.gain.linearRampToValueAtTime(peakVol, now + duration * 0.42);
+    nasaWhistlerGain.gain.linearRampToValueAtTime(peakVol, now + duration * 0.45);
     nasaWhistlerGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
-    var nextDelay = (11.0 + Math.random() * 15.0) * 1000;
+    var nextDelay = (13.0 + Math.random() * 16.0) * 1000;
     whistlerTimer = setTimeout(scheduleNextWhistler, nextDelay);
 }
 
@@ -906,15 +858,17 @@ function startAudio() {
                 var now = audioContext.currentTime;
 
                 masterGain.gain.cancelScheduledValues(now);
-                masterGain.gain.setTargetAtTime(0.19, now, 0.35);
+                masterGain.gain.setTargetAtTime(0.19, now, 1.4);
 
                 soundEnabled = true;
                 updateAudioFrequency();
 
-                /* Cosmic texture is continuously shaped by plasma motion in render().
-                   Keep sparse whistlers, but do not run an independent random drift. */
+                if (!nasaDriftTimer) {
+                    scheduleNasaOrganicDrift();
+                }
+
                 if (!whistlerTimer) {
-                    whistlerTimer = setTimeout(scheduleNextWhistler, 6500);
+                    whistlerTimer = setTimeout(scheduleNextWhistler, 5000 + Math.random() * 5000);
                 }
             }
             audioStarting = false;
@@ -949,7 +903,7 @@ function stopAudio() {
 
     var now = audioContext.currentTime;
     masterGain.gain.cancelScheduledValues(now);
-    masterGain.gain.setTargetAtTime(0.0001, now, 0.25);
+    masterGain.gain.setTargetAtTime(0.0001, now, 0.5);
 }
 
 function finishSession() {
@@ -1000,60 +954,51 @@ startBtn.addEventListener("click", function() {
 
     sessionTimer = setInterval(updateSessionTimer, 250);
 
-    initSensors();
     requestWakeLock();
     startAudio();
 });
 
 var lastFrameTime = null;
 var smoothTime = 0;
-var lastAudioControlTime = 0;
+var currentAudioBlend = 0;
 
 function render(now) {
     if (lastFrameTime === null) {
         lastFrameTime = now;
     }
 
-    var dt = Math.min((now - lastFrameTime) * 0.001, 0.10);
+    var dt = Math.min((now - lastFrameTime) * 0.001, 0.05);
     lastFrameTime = now;
     smoothTime += dt;
 
-    currentTilt.x += (targetTilt.x - currentTilt.x) * 0.045;
-    currentTilt.y += (targetTilt.y - currentTilt.y) * 0.045;
+    var targetAudioBlend = soundEnabled ? 1.0 : 0.0;
+    currentAudioBlend += (targetAudioBlend - currentAudioBlend) * 0.012;
 
-    /* Audio is a follower: derive its slow control signals from the same
-       autonomous plasma motion that drives the image. No audio value feeds GLSL. */
     if (
-        soundEnabled && audioContext && audioContext.state === "running" &&
-        windGain && windFilter && smoothTime - lastAudioControlTime >= 0.10
+        soundEnabled &&
+        audioContext &&
+        audioContext.state === "running" &&
+        windGain &&
+        windFilter
     ) {
-        lastAudioControlTime = smoothTime;
-        var plasmaA = Math.sin(smoothTime * 0.071 + SESSION_SEED * 0.31);
-        var plasmaB = Math.sin(smoothTime * 0.037 + SESSION_SEED * 0.73 + Math.sin(smoothTime * 0.011));
-        var plasmaC = Math.sin(smoothTime * 0.019 + SESSION_SEED * 1.17 + Math.sin(smoothTime * 0.005));
-        var plasmaMotion = Math.max(0, Math.min(1, 0.50 + 0.22 * plasmaA + 0.18 * plasmaB + 0.10 * plasmaC));
-        var plasmaFlow = Math.max(0, Math.min(1, 0.50 + 0.30 * Math.cos(smoothTime * 0.053 + SESSION_SEED * 0.41) + 0.20 * Math.sin(smoothTime * 0.017 + SESSION_SEED)));
+        var slowBreath = 0.5 + 0.5 * Math.sin(smoothTime * 0.33);
+        var smoothBreath = slowBreath * slowBreath * (3.0 - 2.0 * slowBreath);
         var audioNow = audioContext.currentTime;
-        var audioGlide = 0.65;
 
-        windGain.gain.setTargetAtTime(0.035 + 0.060 * plasmaMotion, audioNow, audioGlide);
-        windFilter.frequency.setTargetAtTime(82 + 105 * plasmaFlow, audioNow, audioGlide * 1.4);
+        windGain.gain.setTargetAtTime(0.042 + 0.068 * smoothBreath, audioNow, 0.35);
+        windFilter.frequency.setTargetAtTime(95 + 65 * smoothBreath, audioNow, 0.35);
+
         if (nasaSpaceGain) {
-            nasaSpaceGain.gain.setTargetAtTime(0.095 + 0.075 * plasmaMotion, audioNow, audioGlide * 1.8);
+            nasaSpaceGain.gain.setTargetAtTime(0.11 + 0.08 * smoothBreath, audioNow, 0.65);
         }
-        if (nasaFilter1) nasaFilter1.frequency.setTargetAtTime(175 + 205 * plasmaFlow, audioNow, 1.8);
-        if (nasaFilter2) nasaFilter2.frequency.setTargetAtTime(290 + 260 * plasmaMotion, audioNow, 2.2);
-        if (nasaPan1) nasaPan1.setPan(-0.25 + 0.55 * plasmaA, audioNow, 1.8);
-        if (nasaPan2) nasaPan2.setPan(0.25 + 0.50 * plasmaB, audioNow, 2.1);
-        if (nasaDroneGain) nasaDroneGain.gain.setTargetAtTime(0.045 + 0.045 * plasmaFlow, audioNow, 2.5);
     }
 
     var sessionFade = getSessionFadeFactor();
 
     gl.uniform2f(resolutionLocation, canvas.width, canvas.height);
-    gl.uniform1f(timeLocation, smoothTime * 0.38);
+    gl.uniform1f(timeLocation, smoothTime);
     gl.uniform1f(seedLocation, SESSION_SEED);
-    gl.uniform2f(tiltLocation, currentTilt.x, currentTilt.y);
+    gl.uniform1f(audioActiveLocation, currentAudioBlend);
     gl.uniform1f(sessionFadeLocation, sessionFade);
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
