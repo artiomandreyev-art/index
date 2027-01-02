@@ -81,7 +81,7 @@ html, body {
 
 /* =========================================================
    VOID MIRROR
-   WebGL organic plasma + hypnotic CCW eclipse + detached wisps + OLED black core
+   WebGL organic plasma + smooth CCW hypnotic eclipse + 0.0 OLED black sphere
 ========================================================= */
 
 const canvas = document.getElementById("glcanvas");
@@ -159,7 +159,7 @@ uniform float u_audioActive;
 
 #define PI 3.14159265359
 
-const float HORIZON = 0.27;
+const float HORIZON = 0.31;
 
 float hash(vec2 p) {
     return fract(
@@ -229,9 +229,9 @@ void main() {
     float dist = length(uv);
 
     /*
-       1. TRUE OLED BLACK CORE (#000000 / RGB 0,0,0) ACROSS ENTIRE DIAMETER.
-       Strictly clipped before any tilt, touch, plasma, or rim calculations.
-       Zero light leakage inside HORIZON (diameter = 2 * HORIZON).
+       1. STRICT ZERO-PIXEL OLED BLACK SPHERE (0.0, 0.0, 0.0).
+       Entire diameter (dist <= HORIZON) is hard-cut to exact 0.0 before any lighting,
+       anti-aliasing, tilt, or glow math. Zero 0.00001 residuals anywhere inside.
     */
     if (dist <= HORIZON) {
         gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
@@ -240,7 +240,7 @@ void main() {
 
     /*
        Tilt affects the outer field only.
-       The black sun core remains strictly anchored.
+       The black sphere remains strictly anchored.
     */
     vec2 fieldUV = uv - u_tilt * 0.075;
     float fieldAngle = atan(fieldUV.y, fieldUV.x);
@@ -249,18 +249,20 @@ void main() {
     float edge = dist - HORIZON;
 
     /*
-       Binaural rhythm pulse (synchronized with u_beat Hz).
+       Smooth binaural breathing modulation (no harsh jitter/strobing).
+       Uses a slow, velvety envelope synchronized with the binaural beat.
     */
-    float pulseWave = 0.5 + 0.5 * sin(u_time * u_beat * 2.0 * PI);
-    float binauralPulse = mix(0.35, pulseWave, u_audioActive);
+    float rawBeat = 0.5 + 0.5 * sin(u_time * u_beat * 2.0 * PI);
+    float smoothBeat = rawBeat * rawBeat * (3.0 - 2.0 * rawBeat);
+    float binauralBreath = mix(0.5, smoothBeat, u_audioActive);
 
     /*
        2. OUTER DARK LAVA / PLASMA FIELD.
     */
     vec2 p = fieldUV;
 
-    float slowTime = u_time * 0.055;
-    float flowTime = u_time * 0.095;
+    float slowTime = u_time * 0.05;
+    float flowTime = u_time * 0.085;
 
     float broadNoise = fbm(
         p * 3.2
@@ -279,14 +281,14 @@ void main() {
 
     float spiralA = sin(
         fieldAngle * 3.0
-        - u_time * 0.08
+        - u_time * 0.075
         + broadNoise * 5.0
         + edge * 13.0
     );
 
     float spiralB = sin(
         fieldAngle * 5.0
-        + u_time * 0.055
+        + u_time * 0.05
         + cloudNoise * 4.0
         - edge * 17.0
     );
@@ -294,9 +296,9 @@ void main() {
     float ribbonA = exp(-abs(spiralA) * 3.5);
     float ribbonB = exp(-abs(spiralB) * 4.2);
 
-    float f1 = filament(p, 0.0, 0.075);
-    float f2 = filament(p.yx, 2.1, -0.055);
-    float f3 = filament(p * 1.4, 4.3, 0.040);
+    float f1 = filament(p, 0.0, 0.07);
+    float f2 = filament(p.yx, 2.1, -0.05);
+    float f3 = filament(p * 1.4, 4.3, 0.038);
 
     float plasma =
         ribbonA * 0.34 +
@@ -314,7 +316,7 @@ void main() {
     haze += middleHaze * (0.025 + detailNoise * 0.055);
 
     /*
-       Touch disturbance in the external field.
+       Touch disturbance in the external field only.
     */
     vec2 touchUV = (
         u_touch.xy - 0.5 * u_resolution.xy
@@ -326,7 +328,7 @@ void main() {
     plasma += touchWave * 0.12;
 
     float radialFade = smoothstep(HORIZON, HORIZON + 0.035, dist);
-    float outerFade = 1.0 - smoothstep(0.42, 0.92, dist);
+    float outerFade = 1.0 - smoothstep(0.46, 0.96, dist);
 
     float energy = (plasma * 0.48 + haze * 0.75) * radialFade * outerFade;
     energy = max(energy, 0.0);
@@ -343,83 +345,78 @@ void main() {
     color += hotRed * hot * 0.20;
 
     /*
-       3. HYPNOTIC SLOW COUNTER-CLOCKWISE FIERY RIM.
-       Note: In WebGL (y up), subtracting from angle (coreAngle - ccwSpin)
-       moves features strictly counter-clockwise!
-       Speed: ~0.095 rad/s (~66 seconds per full revolution) for trance induction.
+       3. SILKY, NON-SHAKING COUNTER-CLOCKWISE FIERY RIM.
+       Pure rotational glide without fast radial jitter.
+       Speed: ~0.085 rad/s (~74s per revolution) — smooth, continuous, meditative.
     */
-    float ccwSpin = u_time * 0.095;
+    float ccwSpin = u_time * 0.085;
     float spinAngle = coreAngle - ccwSpin;
 
     vec2 swirlCoordA = vec2(
         cos(spinAngle),
         sin(spinAngle)
-    ) * 3.0;
+    ) * 2.6;
 
     vec2 swirlCoordB = vec2(
-        cos(spinAngle * 2.0 - u_time * 0.04 + 1.7),
-        sin(spinAngle * 2.0 - u_time * 0.04 + 1.7)
-    ) * 5.8;
+        cos(spinAngle * 2.0 + 1.7),
+        sin(spinAngle * 2.0 + 1.7)
+    ) * 4.8;
 
-    float flameNoise1 = fbm(swirlCoordA - vec2(edge * 16.0, u_time * 0.045));
-    float flameNoise2 = fbm(swirlCoordB - vec2(edge * 28.0, -u_time * 0.065));
+    // Noise coordinates move purely along the rotational flow, eliminating vibration/shaking
+    float flameNoise1 = fbm(swirlCoordA - vec2(edge * 12.0, 0.0));
+    float flameNoise2 = fbm(swirlCoordB - vec2(edge * 22.0, 0.0));
 
-    // Noticeable spiral ridges sweeping counter-clockwise around the rim
-    float wisps = sin(spinAngle * 6.0 + flameNoise1 * 5.2 - edge * 42.0);
-    float microWisps = sin(spinAngle * 11.0 + flameNoise2 * 4.2 - edge * 70.0);
+    // Smooth spiral crests gliding counter-clockwise
+    float wisps = sin(spinAngle * 5.0 + flameNoise1 * 4.2 - edge * 34.0);
+    float microWisps = sin(spinAngle * 9.0 + flameNoise2 * 3.5 - edge * 55.0);
 
-    float flameReach = 0.0042
-        + flameNoise1 * 0.010
-        + max(0.0, wisps) * 0.0055 * flameNoise2
-        + max(0.0, microWisps) * 0.0025;
+    float flameReach = 0.0052
+        + flameNoise1 * 0.0105
+        + max(0.0, wisps) * 0.0052 * flameNoise2
+        + max(0.0, microWisps) * 0.0022;
 
-    flameReach *= (0.88 + 0.26 * binauralPulse);
+    // Gentle, non-jittery breathing amplitude (only ~8% variation)
+    flameReach *= (0.96 + 0.08 * binauralBreath);
 
-    float rimMask = smoothstep(HORIZON, HORIZON + 0.0012, dist)
-                  * exp(-edge / max(0.002, flameReach));
+    // Hard inner boundary right at HORIZON so zero light spills inward
+    float rimMask = exp(-edge / max(0.002, flameReach));
+    float coreLine = exp(-edge * 240.0);
 
-    float coreLine = smoothstep(HORIZON, HORIZON + 0.0008, dist)
-                   * exp(-edge * 260.0);
-
-    float fireIntensity = rimMask * (0.75 + 0.65 * flameNoise2) + coreLine * 0.85;
-    fireIntensity *= (0.82 + 0.32 * binauralPulse);
+    float fireIntensity = rimMask * (0.78 + 0.58 * flameNoise2) + coreLine * 0.90;
+    fireIntensity *= (0.94 + 0.12 * binauralBreath);
 
     /*
-       4. OCCASIONAL DETACHED FLAME TONGUES / SOLAR PROMINENCES.
-       Subtle, rare wisps that gently lift off the rim, drift CCW, and dissolve
-       into the dark plasma without breaking central focus.
+       4. OCCASIONAL SMOOTH DETACHED FLAME TONGUES.
+       Gently lift off the rim and glide counter-clockwise without sudden flickers.
     */
-    float detachCycle = u_time * 0.14;
+    float detachCycle = u_time * 0.11;
     float radialDrift = fract(detachCycle);
     float waveIndex = floor(detachCycle);
 
-    // Smooth fade-in as the tongue detaches from the rim, and gentle fade-out as it dissolves
-    float lifeEnvelope = smoothstep(0.04, 0.26, radialDrift)
+    float lifeEnvelope = smoothstep(0.06, 0.30, radialDrift)
                        * (1.0 - smoothstep(0.45, 0.96, radialDrift));
 
-    float driftDist = radialDrift * 0.052;
-    float wispAngle = spinAngle - radialDrift * 0.35 + waveIndex * 2.39996;
+    float driftDist = radialDrift * 0.055;
+    float wispAngle = spinAngle - radialDrift * 0.28 + waveIndex * 2.39996;
 
-    vec2 wispPolar = vec2(cos(wispAngle), sin(wispAngle)) * 3.6;
-    float wispShapeNoise = fbm(wispPolar + vec2(waveIndex * 4.1, radialDrift * 2.2));
+    vec2 wispPolar = vec2(cos(wispAngle), sin(wispAngle)) * 3.4;
+    float wispShapeNoise = fbm(wispPolar + vec2(waveIndex * 4.1, radialDrift * 1.4));
 
-    // Only allow 1-2 sparse tongues at a time via high threshold
     float sparsityGate = smoothstep(0.66, 0.88, wispShapeNoise);
 
-    // Curved filament trailing counter-clockwise
-    float spiralStreak = sin(wispAngle * 4.0 + wispShapeNoise * 5.0 - edge * 36.0);
-    float streakMask = exp(-abs(spiralStreak) * 4.8);
+    float spiralStreak = sin(wispAngle * 4.0 + wispShapeNoise * 4.5 - edge * 34.0);
+    float streakMask = exp(-abs(spiralStreak) * 4.6);
 
     float distFromDrift = abs(edge - driftDist);
-    float radialBand = exp(-distFromDrift * 135.0) * smoothstep(HORIZON + 0.002, HORIZON + 0.010, dist);
+    float radialBand = exp(-distFromDrift * 130.0) * smoothstep(HORIZON + 0.003, HORIZON + 0.012, dist);
 
     float detachedTongue = radialBand
                          * streakMask
                          * sparsityGate
                          * lifeEnvelope
-                         * 0.62;
+                         * 0.58;
 
-    fireIntensity += detachedTongue * (0.85 + 0.25 * binauralPulse);
+    fireIntensity += detachedTongue;
 
     vec3 rimCrimson = vec3(0.55, 0.015, 0.002);
     vec3 rimLava    = vec3(0.95, 0.16, 0.012);
@@ -432,10 +429,13 @@ void main() {
     color += fireColor;
 
     /*
-       Final hard OLED pixel cut-off across the entire circle diameter (dist <= HORIZON).
+       Final binary safety lock: if dist <= HORIZON, output exact 0.0.
     */
-    float outsideMask = step(HORIZON, dist);
-    gl_FragColor = vec4(color * outsideMask, 1.0);
+    if (dist <= HORIZON) {
+        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+    } else {
+        gl_FragColor = vec4(max(color, vec3(0.0)), 1.0);
+    }
 }
 `;
 
