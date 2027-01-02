@@ -22,7 +22,7 @@ html, body {
     width: 100%;
     height: 100%;
     overflow: hidden;
-    background: #000;
+    background: #000000;
     touch-action: none;
     font-family: -apple-system, BlinkMacSystemFont, sans-serif;
 }
@@ -33,7 +33,7 @@ html, body {
     display: block;
     width: 100%;
     height: 100%;
-    background: #000;
+    background: #000000;
 }
 
 #overlay {
@@ -44,7 +44,7 @@ html, body {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    background: #000;
+    background: #000000;
     padding: 24px;
     text-align: center;
     transition: opacity 1.5s ease;
@@ -81,7 +81,7 @@ html, body {
 
 /* =========================================================
    VOID MIRROR
-   WebGL organic plasma + fiery eclipse rim + binaural sync
+   WebGL organic plasma + slow meditative eclipse rim + OLED black core
 ========================================================= */
 
 const canvas = document.getElementById("glcanvas");
@@ -226,24 +226,25 @@ void main() {
         gl_FragCoord.xy - 0.5 * u_resolution.xy
     ) / min(u_resolution.x, u_resolution.y);
 
-    /*
-       Tilt affects the outer field only.
-       The black center remains strictly anchored.
-    */
-    vec2 fieldUV = uv - u_tilt * 0.075;
-
     float dist = length(uv);
-    float fieldAngle = atan(fieldUV.y, fieldUV.x);
-    float coreAngle = atan(uv.y, uv.x);
 
     /*
-       1. ABSOLUTE BLACK CORE (RGB 0, 0, 0).
-       Zero plasma, zero glow, pure void.
+       1. TRUE OLED BLACK CORE (#000000 / RGB 0,0,0).
+       Strictly clipped before any tilt, touch, plasma, or rim calculations.
+       Zero light leakage inside HORIZON.
     */
     if (dist <= HORIZON) {
         gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
+
+    /*
+       Tilt affects the outer field only.
+       The black sun core remains strictly anchored.
+    */
+    vec2 fieldUV = uv - u_tilt * 0.075;
+    float fieldAngle = atan(fieldUV.y, fieldUV.x);
+    float coreAngle = atan(uv.y, uv.x);
 
     float edge = dist - HORIZON;
 
@@ -342,10 +343,10 @@ void main() {
     color += hotRed * hot * 0.20;
 
     /*
-       3. FIERY ECLIPSE RIM (Counter-clockwise swirling flame).
-       Anchored directly at the HORIZON edge.
+       3. MEDITATIVE FIERY ECLIPSE RIM (Slow counter-clockwise swirling flame).
+       Slowed down ~4x (~33s per full revolution) for deep meditative focus.
     */
-    float ccwSpin = u_time * 0.85;
+    float ccwSpin = u_time * 0.19;
 
     vec2 swirlCoordA = vec2(
         cos(coreAngle + ccwSpin),
@@ -353,15 +354,15 @@ void main() {
     ) * 2.8;
 
     vec2 swirlCoordB = vec2(
-        cos(coreAngle + ccwSpin * 1.65 + 1.7),
-        sin(coreAngle + ccwSpin * 1.65 + 1.7)
+        cos(coreAngle + ccwSpin * 1.45 + 1.7),
+        sin(coreAngle + ccwSpin * 1.45 + 1.7)
     ) * 5.4;
 
-    float flameNoise1 = fbm(swirlCoordA - vec2(edge * 16.0, u_time * 0.25));
-    float flameNoise2 = fbm(swirlCoordB - vec2(edge * 28.0, -u_time * 0.4));
+    float flameNoise1 = fbm(swirlCoordA - vec2(edge * 16.0, u_time * 0.08));
+    float flameNoise2 = fbm(swirlCoordB - vec2(edge * 28.0, -u_time * 0.12));
 
-    float wisps = sin(coreAngle * 7.0 + ccwSpin * 2.5 + flameNoise1 * 5.5 - edge * 45.0);
-    float microWisps = sin(coreAngle * 13.0 + ccwSpin * 3.8 + flameNoise2 * 4.5 - edge * 75.0);
+    float wisps = sin(coreAngle * 7.0 + ccwSpin * 2.0 + flameNoise1 * 5.5 - edge * 45.0);
+    float microWisps = sin(coreAngle * 13.0 + ccwSpin * 3.0 + flameNoise2 * 4.5 - edge * 75.0);
 
     float flameReach = 0.0045
         + flameNoise1 * 0.011
@@ -390,13 +391,10 @@ void main() {
     color += fireColor;
 
     /*
-       Guarantee pure #000000 inside the horizon.
+       Final hard OLED pixel cut-off inside HORIZON.
     */
-    if (dist <= HORIZON) {
-        color = vec3(0.0);
-    }
-
-    gl_FragColor = vec4(color, 1.0);
+    float outsideMask = step(HORIZON, dist);
+    gl_FragColor = vec4(color * outsideMask, 1.0);
 }
 `;
 
