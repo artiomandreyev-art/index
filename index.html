@@ -194,7 +194,8 @@ var fragmentShaderSource = [
     "    float flowTime = time * 1.42;",
     "    /* Differential counter-clockwise orbital transport around the black horizon. */",
     "    float radius = length(p);",
-    "    float angularSpeed = 0.185 + 0.075 / (0.42 + radius);",
+    "    /* Fast but continuous differential orbit: roughly one revolution every 4-6 seconds. */",
+    "    float angularSpeed = 0.72 + 0.22 / (0.42 + radius);",
     "    float orbitAngle = -flowTime * angularSpeed;",
     "    float orbitC = cos(orbitAngle);",
     "    float orbitS = sin(orbitAngle);",
@@ -270,16 +271,22 @@ var fragmentShaderSource = [
     "    /* Autonomous magneto-thermal plasma envelope; visual simulation remains primary */",
     "    float plasmaEnvelope = fbm(vec2(u_time * 0.037 + u_seed * 0.071, -u_time * 0.029 + u_seed * 0.113));",
     "    float breathFactor = smoothstep(0.28, 0.76, plasmaEnvelope);",
-    "    /* 2. ISOTROPIC CHAOTIC SPREAD: EQUALIZED TOP/BOTTOM & SIDES (NO VERTICAL STRETCHING) */",
+    "    /* 2. COUNTER-CLOCKWISE ORBITAL TRANSPORT FOR THE WHOLE PLASMA CLOUD. */",
+    "    float fieldRadius = length(tiltedUV);",
+    "    float fieldAngle = atan(tiltedUV.y, tiltedUV.x);",
+    "    float fieldAngularSpeed = 0.72 + 0.22 / (0.42 + fieldRadius);",
+    "    float fieldPhase = u_time * 1.42 * fieldAngularSpeed;",
+    "    vec2 orbitalUV = fieldRadius * vec2(cos(fieldAngle - fieldPhase), sin(fieldAngle - fieldPhase));",
+    "    /* Residual cross-flow is turbulent, not a persistent upward drift. */",
     "    vec2 warpFieldA = vec2(",
-    "        fbm(tiltedUV * 2.2 + vec2(u_time * 0.061, -u_time * 0.047) + u_seed * 0.23) - 0.5,",
-    "        fbm(tiltedUV * 2.2 - vec2(u_time * 0.053, u_time * 0.067) + vec2(5.4, 8.7)) - 0.5",
+    "        fbm(orbitalUV * 2.2 + vec2(u_time * 0.031, -u_time * 0.024) + u_seed * 0.23) - 0.5,",
+    "        fbm(orbitalUV * 2.2 - vec2(u_time * 0.026, u_time * 0.034) + vec2(5.4, 8.7)) - 0.5",
     "    );",
     "    vec2 warpFieldB = vec2(",
-    "        fbm(tiltedUV * 4.8 + warpFieldA * 1.7 + vec2(-u_time * 0.091, u_time * 0.077)) - 0.5,",
-    "        fbm(tiltedUV * 4.8 - warpFieldA * 1.7 - vec2(u_time * 0.079, u_time * 0.094) + vec2(3.1, 6.8)) - 0.5",
+    "        fbm(orbitalUV * 4.8 + warpFieldA * 1.7 + vec2(-u_time * 0.046, u_time * 0.039)) - 0.5,",
+    "        fbm(orbitalUV * 4.8 - warpFieldA * 1.7 - vec2(u_time * 0.040, u_time * 0.047) + vec2(3.1, 6.8)) - 0.5",
     "    );",
-    "    vec2 warpedPos = tiltedUV + warpFieldA * (0.18 + 0.34 * edge) + warpFieldB * (0.08 + 0.18 * edge);",
+    "    vec2 warpedPos = orbitalUV + warpFieldA * (0.18 + 0.34 * edge) + warpFieldB * (0.08 + 0.18 * edge);",
     "    float warpedEdge = max(0.0, length(warpedPos) - HORIZON);",
     "    /* Use isotropic radial budget bounded by the shorter axis (0.495 - HORIZON) so top/bottom plumes never over-elongate */",
     "    vec2 absDir = max(abs(dir), vec2(0.0001));",
@@ -302,7 +309,7 @@ var fragmentShaderSource = [
     "    filamentEnergy += emberGlow;",
     "    filamentEnergy *= (0.92 + 0.16 * breathFactor);",
     "    /* 4. RAZOR-SHARP BOILING SOLAR RIM & CORONAL MAGNETIC LOOPS */",
-    "    float ccwSpin = u_time * 0.46;",
+    "    float ccwSpin = u_time * 1.12;",
     "    float spinAngle = coreAngle - ccwSpin;",
     "    float rimTurb1 = fbm(vec2(cos(spinAngle), sin(spinAngle)) * 3.4 - vec2(edge * 16.0, u_time * 0.31));",
     "    float rimTurb2 = plasmaRidges(vec2(cos(spinAngle * 2.0 + 1.3), sin(spinAngle * 2.0 + 1.3)) * 5.2 - vec2(edge * 27.0, -u_time * 0.39), 2.4);",
@@ -415,6 +422,7 @@ function requestWakeLock() {
 
 document.addEventListener("visibilitychange", function() {
     if (document.visibilityState === "visible") {
+        lastFrameTime = null;
         updateSessionTimer();
 
         if (sessionStarted && !sessionFinished) {
@@ -1006,7 +1014,7 @@ function render(now) {
         lastFrameTime = now;
     }
 
-    var dt = Math.min((now - lastFrameTime) * 0.001, 0.05);
+    var dt = Math.min((now - lastFrameTime) * 0.001, 0.10);
     lastFrameTime = now;
     smoothTime += dt;
 
