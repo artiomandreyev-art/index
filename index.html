@@ -136,8 +136,6 @@ var fragmentShaderSource = [
     "uniform float u_time;",
     "uniform float u_seed;",
     "uniform vec2 u_tilt;",
-    "uniform vec3 u_touch;",
-    "uniform float u_audioActive;",
     "uniform float u_sessionFade;",
     "#define PI 3.14159265359",
     "const float HORIZON = 0.345;",
@@ -198,20 +196,19 @@ var fragmentShaderSource = [
     "    float total = 0.0;",
     "    for (int k = 0; k < 8; k++) {",
     "        float fk = float(k);",
-    "        float rate = 0.039 - fk * 0.0038;",
-    "        float cycle = time * rate + seed * (1.19 + fk * 0.57) + fk * 2.71828;",
-    "        float idx = floor(cycle);",
-    "        float ph  = fract(cycle);",
-    "        float env = pow(max(0.0, sin(ph * PI)), 2.0);",
-    "        float ang = fract(idx * (0.61803398875 + fk * 0.171572875) + seed * 0.317) * 2.0 * PI - PI;",
+    "        /* Continuous noise-driven evolution replaces repeating loop cycles. */",
+    "        float fieldA = fbm(vec2(time * (0.009 + fk * 0.0011) + seed * 0.17 + fk * 5.3, -time * 0.006 + fk * 2.7));",
+    "        float fieldB = fbm(vec2(-time * 0.005 + seed * 0.11 + fk * 7.1, time * 0.008 + fk * 3.9));",
+    "        float env = smoothstep(0.30, 0.73, fieldA);",
+    "        float ang = (fieldB * 2.0 - 1.0) * PI;",
     "        float dAng = atan(sin(coreAngle - ang), cos(coreAngle - ang));",
-    "        float span = 0.095 + 0.125 * hash(vec2(idx, seed + fk * 3.1));",
-    "        float skew = (hash(vec2(idx, seed + fk * 6.7)) - 0.5) * 0.09 * ph;",
+    "        float span = 0.095 + 0.125 * fbm(vec2(time * 0.004 + fk * 4.1, seed + fk * 3.1));",
+    "        float skew = (fbm(vec2(time * 0.013 + fk * 6.7, seed * 0.23 + fk)) - 0.5) * 0.09;",
     "        float normAng = (dAng - skew) / span;",
     "        if (abs(normAng) < 1.35) {",
     "            float arch = cos(clamp(normAng, -1.0, 1.0) * PI * 0.5);",
-    "            float peakH = (0.016 + (0.046 + 0.040 * hash(vec2(idx, seed + fk * 8.9))) * env) * pow(max(0.0, arch), 1.15);",
-    "            float eddy = (fbm(vec2(dAng * 13.0 + idx * 1.7, time * 0.30 - edge * 20.0)) - 0.5) * 0.015;",
+    "            float peakH = (0.016 + (0.046 + 0.040 * fieldB) * env) * pow(max(0.0, arch), 1.15);",
+    "            float eddy = (fbm(vec2(dAng * 13.0 + fieldA * 8.0, time * 0.30 - edge * 20.0 + fk)) - 0.5) * 0.015;",
     "            float dMain = abs(edge - (peakH + eddy));",
     "            float dSub1 = abs(edge - (peakH * 0.70 - eddy * 0.95));",
     "            float dSub2 = abs(edge - (peakH * 1.22 + eddy * 1.30));",
@@ -219,7 +216,7 @@ var fragmentShaderSource = [
     "            float strand2 = exp(-dSub1 * 360.0) * 0.70;",
     "            float strand3 = exp(-dSub2 * 420.0) * 0.48;",
     "            float loopFade = smoothstep(1.35, 0.80, abs(normAng)) * smoothstep(0.0, 0.002, edge);",
-    "            total += (strand1 + strand2 + strand3) * loopFade * env * (0.55 + 0.40 * hash(vec2(idx, fk + 1.3)));",
+    "            total += (strand1 + strand2 + strand3) * loopFade * env * (0.55 + 0.40 * fbm(vec2(time * 0.007 + fk, seed + fk * 1.3)));",
     "        }",
     "    }",
     "    return total * (0.85 + 0.30 * breathFactor);",
@@ -240,10 +237,9 @@ var fragmentShaderSource = [
     "    vec2 dir = uv / max(dist, 0.0001);",
     "    float coreAngle = atan(uv.y, uv.x);",
     "    float edge = dist - HORIZON;",
-    "    /* Meditative breathing synced with audio */",
-    "    float slowBreath = 0.5 + 0.5 * sin(u_time * 0.45);",
-    "    float smoothBreath = slowBreath * slowBreath * (3.0 - 2.0 * slowBreath);",
-    "    float breathFactor = mix(0.5, smoothBreath, u_audioActive);",
+    "    /* Autonomous, slowly evolving plasma envelope; never driven by audio */",
+    "    float plasmaEnvelope = fbm(vec2(u_time * 0.013 + u_seed * 0.071, -u_time * 0.009 + u_seed * 0.113));",
+    "    float breathFactor = smoothstep(0.28, 0.76, plasmaEnvelope);",
     "    /* 2. ISOTROPIC CHAOTIC SPREAD: EQUALIZED TOP/BOTTOM & SIDES (NO VERTICAL STRETCHING) */",
     "    vec2 warpFieldA = vec2(",
     "        fbm(tiltedUV * 2.2 + vec2(u_time * 0.017, -u_time * 0.013) + u_seed * 0.23) - 0.5,",
@@ -266,10 +262,6 @@ var fragmentShaderSource = [
     "    float macroLava  = cartesianFlameField(tiltedUV, u_time, 3.2, 2.35, u_seed * 0.17, vec2(0.018, -0.014));",
     "    float midLava    = cartesianFlameField(tiltedUV, u_time * 1.15, 6.6, 3.05, u_seed * 0.37 + 4.9, vec2(-0.024, 0.019));",
     "    float fineSparks = cartesianFlameField(tiltedUV, u_time * 0.92, 13.4, 3.85, u_seed * 0.61 + 9.3, vec2(0.031, 0.025));",
-    "    /* Touch interaction locally excites nearby molten plasma filaments */",
-    "    vec2 touchUV = (u_touch.xy - 0.5 * u_resolution.xy) / minRes;",
-    "    float touchDistance = length(uv - touchUV);",
-    "    float touchBoost = exp(-touchDistance * 4.5) * u_touch.z;",
     "    /* Natural stochastic breakup: inner region is rich tangled plasma, outer region fractures into isolated wisps */",
     "    float rawNetwork = macroLava * 0.56 + midLava * 0.50 + fineSparks * 0.42;",
     "    float spatialErosion = smoothstep(0.10, 1.18, wideNorm) * 0.58;",
@@ -277,7 +269,7 @@ var fragmentShaderSource = [
     "    float wideAttenuation = exp(-wideNorm * 1.42);",
     "    float emberGlow = fbm(warpedPos * 3.8 + vec2(u_time * 0.022, -u_time * 0.018)) * exp(-wideNorm * 1.80) * 0.46;",
     "    float filamentEnergy = (rawNetwork * wideAttenuation * 1.18 + tornTendrils * (midLava * 0.55 + fineSparks * 0.48) * exp(-wideNorm * 1.08)) * tornTendrils;",
-    "    filamentEnergy += emberGlow + touchBoost * 0.30;",
+    "    filamentEnergy += emberGlow;",
     "    filamentEnergy *= (0.92 + 0.16 * breathFactor);",
     "    /* 4. RAZOR-SHARP BOILING SOLAR RIM & CORONAL MAGNETIC LOOPS */",
     "    float ccwSpin = u_time * 0.07;",
@@ -371,20 +363,12 @@ var resolutionLocation = gl.getUniformLocation(program, "u_resolution");
 var timeLocation = gl.getUniformLocation(program, "u_time");
 var seedLocation = gl.getUniformLocation(program, "u_seed");
 var tiltLocation = gl.getUniformLocation(program, "u_tilt");
-var touchLocation = gl.getUniformLocation(program, "u_touch");
-var audioActiveLocation = gl.getUniformLocation(program, "u_audioActive");
 var sessionFadeLocation = gl.getUniformLocation(program, "u_sessionFade");
 
 var SESSION_SEED = (Math.random() * 97.0) + ((Date.now() % 100000) * 0.0013);
 
 var targetTilt = { x: 0, y: 0 };
 var currentTilt = { x: 0, y: 0 };
-
-var touchState = {
-    x: 0,
-    y: 0,
-    intensity: 0
-};
 
 var wakeLock = null;
 
@@ -433,30 +417,6 @@ function initSensors() {
     } catch (error) {
     }
 }
-
-function triggerTouch(clientX, clientY) {
-    touchState.x = clientX * dpr;
-    touchState.y = (height - clientY) * dpr;
-    touchState.intensity = 0.8;
-}
-
-canvas.addEventListener("touchstart", function(event) {
-    if (event.touches.length) {
-        var touch = event.touches[0];
-        triggerTouch(touch.clientX, touch.clientY);
-    }
-}, { passive: true });
-
-canvas.addEventListener("touchmove", function(event) {
-    if (event.touches.length) {
-        var touch = event.touches[0];
-        triggerTouch(touch.clientX, touch.clientY);
-    }
-}, { passive: true });
-
-canvas.addEventListener("mousedown", function(event) {
-    triggerTouch(event.clientX, event.clientY);
-});
 
 var audioContext = null;
 var masterGain = null;
@@ -913,12 +873,10 @@ function startAudio() {
                 soundEnabled = true;
                 updateAudioFrequency();
 
-                if (!nasaDriftTimer) {
-                    scheduleNasaOrganicDrift();
-                }
-
+                /* Cosmic texture is continuously shaped by plasma motion in render().
+                   Keep sparse whistlers, but do not run an independent random drift. */
                 if (!whistlerTimer) {
-                    whistlerTimer = setTimeout(scheduleNextWhistler, 3500 + Math.random() * 4000);
+                    whistlerTimer = setTimeout(scheduleNextWhistler, 6500);
                 }
             }
             audioStarting = false;
@@ -1011,7 +969,7 @@ startBtn.addEventListener("click", function() {
 
 var lastFrameTime = null;
 var smoothTime = 0;
-var currentAudioBlend = 0;
+var lastAudioControlTime = 0;
 
 function render(now) {
     if (lastFrameTime === null) {
@@ -1025,43 +983,31 @@ function render(now) {
     currentTilt.x += (targetTilt.x - currentTilt.x) * 0.045;
     currentTilt.y += (targetTilt.y - currentTilt.y) * 0.045;
 
-    var targetAudioBlend = soundEnabled ? 1.0 : 0.0;
-    currentAudioBlend += (targetAudioBlend - currentAudioBlend) * 0.03;
-
+    /* Audio is a follower: derive its slow control signals from the same
+       autonomous plasma motion that drives the image. No audio value feeds GLSL. */
     if (
-        soundEnabled &&
-        audioContext &&
-        audioContext.state === "running" &&
-        windGain &&
-        windFilter
+        soundEnabled && audioContext && audioContext.state === "running" &&
+        windGain && windFilter && smoothTime - lastAudioControlTime >= 0.10
     ) {
-        var slowBreath = 0.5 + 0.5 * Math.sin(smoothTime * 0.45);
-        var smoothBreath = slowBreath * slowBreath * (3.0 - 2.0 * slowBreath);
+        lastAudioControlTime = smoothTime;
+        var plasmaA = Math.sin(smoothTime * 0.071 + SESSION_SEED * 0.31);
+        var plasmaB = Math.sin(smoothTime * 0.037 + SESSION_SEED * 0.73 + Math.sin(smoothTime * 0.011));
+        var plasmaC = Math.sin(smoothTime * 0.019 + SESSION_SEED * 1.17 + Math.sin(smoothTime * 0.005));
+        var plasmaMotion = Math.max(0, Math.min(1, 0.50 + 0.22 * plasmaA + 0.18 * plasmaB + 0.10 * plasmaC));
+        var plasmaFlow = Math.max(0, Math.min(1, 0.50 + 0.30 * Math.cos(smoothTime * 0.053 + SESSION_SEED * 0.41) + 0.20 * Math.sin(smoothTime * 0.017 + SESSION_SEED)));
         var audioNow = audioContext.currentTime;
+        var audioGlide = 0.65;
 
-        windGain.gain.setTargetAtTime(0.042 + 0.068 * smoothBreath, audioNow, 0.15);
-        windFilter.frequency.setTargetAtTime(95 + 65 * smoothBreath, audioNow, 0.15);
-
+        windGain.gain.setTargetAtTime(0.035 + 0.060 * plasmaMotion, audioNow, audioGlide);
+        windFilter.frequency.setTargetAtTime(82 + 105 * plasmaFlow, audioNow, audioGlide * 1.4);
         if (nasaSpaceGain) {
-            nasaSpaceGain.gain.setTargetAtTime(0.11 + 0.08 * smoothBreath, audioNow, 0.35);
+            nasaSpaceGain.gain.setTargetAtTime(0.095 + 0.075 * plasmaMotion, audioNow, audioGlide * 1.8);
         }
-    }
-
-    if (touchState.intensity > 0.001) {
-        touchState.intensity *= 0.94;
-
-        var centerX =
-            canvas.width * 0.5 +
-            currentTilt.x * 0.075 *
-            Math.min(canvas.width, canvas.height);
-
-        var centerY =
-            canvas.height * 0.5 +
-            currentTilt.y * 0.075 *
-            Math.min(canvas.width, canvas.height);
-
-        touchState.x += (centerX - touchState.x) * 0.025;
-        touchState.y += (centerY - touchState.y) * 0.025;
+        if (nasaFilter1) nasaFilter1.frequency.setTargetAtTime(175 + 205 * plasmaFlow, audioNow, 1.8);
+        if (nasaFilter2) nasaFilter2.frequency.setTargetAtTime(290 + 260 * plasmaMotion, audioNow, 2.2);
+        if (nasaPan1) nasaPan1.setPan(-0.25 + 0.55 * plasmaA, audioNow, 1.8);
+        if (nasaPan2) nasaPan2.setPan(0.25 + 0.50 * plasmaB, audioNow, 2.1);
+        if (nasaDroneGain) nasaDroneGain.gain.setTargetAtTime(0.045 + 0.045 * plasmaFlow, audioNow, 2.5);
     }
 
     var sessionFade = getSessionFadeFactor();
@@ -1070,8 +1016,6 @@ function render(now) {
     gl.uniform1f(timeLocation, smoothTime);
     gl.uniform1f(seedLocation, SESSION_SEED);
     gl.uniform2f(tiltLocation, currentTilt.x, currentTilt.y);
-    gl.uniform3f(touchLocation, touchState.x, touchState.y, touchState.intensity);
-    gl.uniform1f(audioActiveLocation, currentAudioBlend);
     gl.uniform1f(sessionFadeLocation, sessionFade);
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
