@@ -79,6 +79,13 @@ html, body {
 <script>
 "use strict";
 
+/* =========================================================
+   VOID MIRROR
+   Tuned for iPhone 13 Pro Max (19.5:9 OLED Super Retina XDR)
+   + Wide chaotic Crown of Fire spreading outward & dissolving organically before screen edges
+   + 0.0 OLED black sphere + Aperiodic prominences + Spatial NASA soundscape
+========================================================= */
+
 const canvas = document.getElementById("glcanvas");
 const overlay = document.getElementById("overlay");
 const startBtn = document.getElementById("startBtn");
@@ -144,7 +151,11 @@ uniform float u_sessionFade;
 
 #define PI 3.14159265359
 
-const float HORIZON = 0.31;
+/*
+   HORIZON = 0.255 gives generous wide breathing room on iPhone 13 Pro Max (aspect ~19.5:9)
+   so chaotic flame plumes can spread wide around the black sun before dissolving into 0.0 OLED black.
+*/
+const float HORIZON = 0.255;
 
 float hash(vec2 p) {
     return fract(
@@ -205,6 +216,9 @@ float filament(vec2 p, float phase, float speed) {
     return exp(-abs(wave) * 5.0);
 }
 
+/*
+   Aperiodic Plasma Ejection Generator (never repeats)
+*/
 float computeAperiodicProminence(float coreAngle, float edge, float time, float seed, float breathFactor) {
     float cycle1 = time * 0.05371 + seed * 1.37;
     float cycle2 = time * 0.03819 + seed * 2.71 + 4.19;
@@ -261,10 +275,15 @@ void main() {
 
     vec2 uv = (gl_FragCoord.xy - 0.5 * u_resolution.xy) / minRes;
     vec2 screenUV = (gl_FragCoord.xy - 0.5 * u_resolution.xy) / maxRes;
+    // Half-extents of the physical viewport in `uv` units (on iPhone 13 Pro Max: X = 0.50, Y ≈ 1.08)
+    vec2 halfBounds = 0.5 * u_resolution.xy / minRes;
 
     float dist = length(uv);
     float screenDist = length(screenUV);
 
+    /*
+       1. STRICT ZERO-PIXEL OLED BLACK SPHERE (0.0, 0.0, 0.0) INSIDE HORIZON.
+    */
     if (dist <= HORIZON) {
         gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
@@ -279,10 +298,16 @@ void main() {
 
     float edge = dist - HORIZON;
 
+    /*
+       Slow, silk-smooth meditative breathing (1 cycle every ~14 seconds).
+    */
     float slowBreath = 0.5 + 0.5 * sin(u_time * 0.45);
     float smoothBreath = slowBreath * slowBreath * (3.0 - 2.0 * slowBreath);
     float breathFactor = mix(0.5, smoothBreath, u_audioActive);
 
+    /*
+       2. OUTER DARK LAVA / PLASMA FIELD.
+    */
     vec2 p = fieldUV;
 
     float slowTime = u_time * 0.045;
@@ -331,13 +356,13 @@ void main() {
         f2 * 0.13 +
         f3 * 0.10;
 
-    float innerHaze = exp(-edge * 4.2);
-    float middleHaze = exp(-edge * 1.25);
+    float innerHaze = exp(-edge * 3.6);
+    float middleHaze = exp(-edge * 1.05);
 
     float cloud = mix(broadNoise, cloudNoise, 0.55);
 
-    float haze = innerHaze * (0.13 + cloud * 0.24);
-    haze += middleHaze * (0.040 + detailNoise * 0.064);
+    float haze = innerHaze * (0.14 + cloud * 0.26);
+    haze += middleHaze * (0.045 + detailNoise * 0.072);
 
     vec2 touchUV = (
         u_touch.xy - 0.5 * u_resolution.xy
@@ -349,20 +374,23 @@ void main() {
     plasma += touchWave * 0.12;
 
     float radialFade = smoothstep(HORIZON, HORIZON + 0.035, dist);
-    float energy = (plasma * 0.48 + haze * 0.78) * radialFade;
+    float energy = (plasma * 0.50 + haze * 0.80) * radialFade;
     energy = max(energy, 0.0);
 
-    vec3 deepRed = vec3(0.095, 0.0025, 0.0015);
-    vec3 bloodRed = vec3(0.32, 0.008, 0.003);
-    vec3 hotRed = vec3(0.62, 0.025, 0.006);
+    vec3 deepRed = vec3(0.105, 0.0028, 0.0015);
+    vec3 bloodRed = vec3(0.35, 0.009, 0.003);
+    vec3 hotRed = vec3(0.66, 0.028, 0.006);
 
-    float hot = smoothstep(0.36, 0.78, energy);
-    float medium = smoothstep(0.10, 0.48, energy);
+    float hot = smoothstep(0.34, 0.76, energy);
+    float medium = smoothstep(0.09, 0.46, energy);
 
-    vec3 color = deepRed * energy * 1.7;
-    color += bloodRed * medium * 0.52;
-    color += hotRed * hot * 0.20;
+    vec3 color = deepRed * energy * 1.75;
+    color += bloodRed * medium * 0.55;
+    color += hotRed * hot * 0.22;
 
+    /*
+       3. PURE CONTINUOUS LIQUID COUNTER-CLOCKWISE RIM.
+    */
     float ccwSpin = u_time * 0.08;
     float spinAngle = coreAngle - ccwSpin;
 
@@ -395,6 +423,9 @@ void main() {
     float fireIntensity = rimMask * (0.80 + 0.50 * flameNoise2) + coreLine * 0.90;
     fireIntensity *= (0.94 + 0.12 * breathFactor);
 
+    /*
+       4. CONTINUOUS, SEAMLESS DETACHED WISPS.
+    */
     float driftPhase = edge * 55.0 - u_time * 0.55;
     float spiralTrail = spinAngle * 3.0 + flameNoise1 * 3.0 - edge * 28.0;
 
@@ -416,6 +447,9 @@ void main() {
 
     color += fireColor;
 
+    /*
+       5. SUBTLE LIVING SOLAR CORONA (PEARLESCENT & WARM RADIATING WISPS).
+    */
     vec2 coronaDir = vec2(cos(coreAngle), sin(coreAngle));
     float coronaDrift = u_time * 0.12;
     float coronaSway = sin(u_time * 0.28 + coreAngle * 3.0) * 0.14;
@@ -426,22 +460,31 @@ void main() {
     float broadRays = fbm(rayCoord * 5.5 - coronaDir * (edge * 2.0 - coronaDrift * 0.6) + vec2(4.2, 8.7));
 
     float rayStructure = pow(max(0.0, fineRays * 0.65 + broadRays * 0.35), 2.3);
-    float coronaReach = 0.085 + 0.038 * broadRays + 0.015 * breathFactor;
+    float coronaReach = 0.095 + 0.042 * broadRays + 0.016 * breathFactor;
     float coronaDecay = exp(-edge / coronaReach) * smoothstep(0.0, 0.006, edge);
 
     float coronaIntensity = rayStructure * coronaDecay * (0.85 + 0.30 * breathFactor);
 
     vec3 pearlGlow = vec3(0.92, 0.78, 0.68);
     vec3 warmCorona = vec3(0.95, 0.42, 0.14);
-    vec3 coronaColor = mix(pearlGlow, warmCorona, exp(-edge * 28.0));
+    vec3 coronaColor = mix(pearlGlow, warmCorona, exp(-edge * 26.0));
 
-    color += coronaColor * coronaIntensity * 0.16;
+    color += coronaColor * coronaIntensity * 0.17;
 
+    /*
+       6. APERIODIC, NEVER-REPEATING PLASMA EJECTIONS & MAGNETIC PROMINENCES.
+    */
     float promIntensity = computeAperiodicProminence(coreAngle, edge, u_time, u_seed, breathFactor);
     vec3 promColor = mix(vec3(0.98, 0.22, 0.03), vec3(1.0, 0.64, 0.24), clamp(promIntensity * 1.4, 0.0, 1.0));
 
     color += promColor * promIntensity;
 
+    /*
+       7. WIDE CHAOTIC CROWN OF FIRE & VOLUMETRIC SPACE PORTAL (IPHONE 13 PRO MAX ADAPTIVE).
+       Spreads wide in chaotic, undulating flame plumes across the tall 19.5:9 OLED display,
+       while guaranteeing every plume dissolves cleanly into 0.000 OLED black strictly before
+       touching the left/right (halfBounds.x = 0.50) or top/bottom (halfBounds.y ≈ 1.08) edges.
+    */
     float einsteinRadius = HORIZON * 0.65;
     float lensFactor = 1.0 - (einsteinRadius * einsteinRadius) / max(dist * dist, HORIZON * HORIZON);
 
@@ -460,32 +503,58 @@ void main() {
     float sphereOcclusion = mix(0.58, 1.0, smoothstep(HORIZON, HORIZON + 0.065, dist));
     float radialDepthGradient = smoothstep(HORIZON, HORIZON + 0.45, dist);
 
-    vec3 deepAbyssColor = vec3(0.052, 0.0055, 0.013) * deepAbyssGas * (0.55 + 0.45 * radialDepthGradient);
-    vec3 midAbyssColor  = vec3(0.082, 0.0065, 0.0085) * pow(midAbyssGas, 1.65);
-    vec3 tunnelGlow     = vec3(0.062, 0.0048, 0.010) * pow(tunnelFolds, 1.8) * smoothstep(HORIZON + 0.01, 0.65, dist);
-    vec3 nearDepthHaze  = vec3(0.042, 0.0038, 0.0048) * pow(nearWisps, 2.1);
+    vec3 deepAbyssColor = vec3(0.056, 0.006, 0.014) * deepAbyssGas * (0.55 + 0.45 * radialDepthGradient);
+    vec3 midAbyssColor  = vec3(0.088, 0.007, 0.009) * pow(midAbyssGas, 1.6);
+    vec3 tunnelGlow     = vec3(0.068, 0.005, 0.011) * pow(tunnelFolds, 1.75) * smoothstep(HORIZON + 0.01, 0.72, dist);
+    vec3 nearDepthHaze  = vec3(0.048, 0.004, 0.005) * pow(nearWisps, 2.0);
 
     color *= sphereOcclusion;
     color += (deepAbyssColor + midAbyssColor + tunnelGlow + nearDepthHaze) * (0.88 + 0.24 * breathFactor);
 
+    // Chaotic outward-streaming Crown of Fire tongues
     vec2 dir = uv / max(dist, 0.0001);
-    float lobeNoiseA = fbm(dir * 2.6 + vec2(u_time * 0.032, -u_time * 0.024) + u_seed * 0.37);
-    float lobeNoiseB = fbm(dir * 5.4 - vec2(u_time * 0.045, u_time * 0.038) + vec2(3.7, 8.1));
-    float lobeNoiseC = fbm(dir * 10.5 + vec2(u_time * 0.06, u_time * 0.05));
 
-    float chaosReach = 0.365
-        + lobeNoiseA * 0.082
-        + lobeNoiseB * 0.032
-        + (lobeNoiseC - 0.5) * 0.018
-        + 0.008 * breathFactor;
+    // Direction-dependent maximum safe radius before reaching physical iPhone 13 Pro Max screen borders:
+    // Ray-box intersection to the viewport boundary, scaled by 0.96 so NO flame ever touches the glass edge.
+    vec2 absDir = max(abs(dir), vec2(0.0001));
+    float distToScreenEdge = min(halfBounds.x / absDir.x, halfBounds.y / absDir.y);
+    float safeViewportLimit = distToScreenEdge * 0.96;
 
-    float maxSafeRadius = min(0.492, chaosReach);
-    float innerStart = max(HORIZON + 0.015, maxSafeRadius - (0.075 + 0.045 * lobeNoiseB));
+    // Multi-octave chaotic flame plume turbulence (creates wide, organic, non-uniform tongues of fire)
+    float plumeMacro = fbm(dir * 2.2 + vec2(u_time * 0.034, -u_time * 0.026) + u_seed * 0.37);
+    float plumeMeso  = fbm(dir * 4.8 - vec2(u_time * 0.052, u_time * 0.041) + vec2(3.7, 8.1));
+    float plumeMicro = fbm(dir * 11.0 + vec2(u_time * 0.075, u_time * 0.062) - vec2(edge * 4.5, 0.0));
 
-    float portalCrownMask = 1.0 - smoothstep(innerStart, maxSafeRadius, dist);
-    portalCrownMask = portalCrownMask * portalCrownMask * (3.0 - 2.0 * portalCrownMask);
+    // Wide organic spread: stretches generously up & down on the tall 19.5:9 screen while staying safely inside left/right edges
+    float screenCapacityRatio = clamp((safeViewportLimit - HORIZON) / 0.55, 0.36, 1.35);
 
-    color *= portalCrownMask;
+    float baseSpread = HORIZON + 0.065 * screenCapacityRatio;
+    float chaoticReach = baseSpread
+        + (0.165 * plumeMacro + 0.075 * plumeMeso + 0.032 * (plumeMicro - 0.35)) * screenCapacityRatio
+        + 0.012 * breathFactor;
+
+    // Clamp strictly inside safeViewportLimit so the iPhone 13 Pro Max border NEVER cuts a flame tongue
+    float maxFlameRadius = min(safeViewportLimit, chaoticReach);
+
+    // Soft, feathery flame dissolution zone (each tongue tapers out into wisps before hitting 0.0 OLED black)
+    float featherWidth = (0.105 + 0.065 * plumeMeso) * screenCapacityRatio;
+    float innerStart = max(HORIZON + 0.012, maxFlameRadius - featherWidth);
+
+    float crownFlameMask = 1.0 - smoothstep(innerStart, maxFlameRadius, dist);
+    // Modulate the outer feather with fine flame filaments so the edge breaks into wispy fire tendrils
+    float tendrilBreakup = mix(1.0, smoothstep(0.22, 0.78, plumeMicro * 0.7 + plumeMeso * 0.3), smoothstep(innerStart, maxFlameRadius, dist));
+    crownFlameMask *= tendrilBreakup;
+    crownFlameMask = crownFlameMask * crownFlameMask * (3.0 - 2.0 * crownFlameMask);
+
+    // Subtle fiery ember glow along the outer chaotic flame tendrils
+    float outerFlameRim = smoothstep(innerStart - 0.03, maxFlameRadius - 0.015, dist) * crownFlameMask * plumeMicro;
+    color += vec3(0.28, 0.014, 0.002) * outerFlameRim * 0.55;
+
+    color *= crownFlameMask;
+
+    /*
+       8. END-OF-SESSION SMOOTH COOL-DOWN INTO OLED BLACKNESS.
+    */
     color *= u_sessionFade;
 
     gl_FragColor = vec4(max(color * antiAliasEdge, vec3(0.0)), 1.0);
