@@ -162,7 +162,7 @@ uniform vec3 u_touch;
 
 #define PI 3.14159265359
 
-const float HORIZON = 0.0;
+const float HORIZON = 0.19;
 
 float hash(vec2 p) {
     return fract(
@@ -240,14 +240,9 @@ void main() {
     float angle = atan(fieldUV.y, fieldUV.x);
 
     /*
-       ABSOLUTE BLACK CORE.
-       No plasma, no touch light, no glow.
+       Preserve the original lava contour radius.
+       The former opaque black interior is removed.
     */
-
-    if (dist <= HORIZON) {
-        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
-        return;
-    }
 
     float edge = dist - HORIZON;
 
@@ -311,8 +306,8 @@ void main() {
        Soft volumetric haze around the void.
     */
 
-    float innerHaze = exp(-edge * 5.2);
-    float middleHaze = exp(-edge * 1.9);
+    float innerHaze = exp(-max(edge, 0.0) * 5.2);
+    float middleHaze = exp(-max(edge, 0.0) * 1.9);
 
     float cloud = mix(
         broadNoise,
@@ -349,11 +344,7 @@ void main() {
        Keep the outer screen predominantly black.
     */
 
-    float radialFade = smoothstep(
-        HORIZON,
-        HORIZON + 0.055,
-        dist
-    );
+    float radialFade = 1.0;
 
     float outerFade = 1.0 - smoothstep(
         0.35,
@@ -386,14 +377,6 @@ void main() {
     vec3 color = deepRed * energy * 1.7;
     color += bloodRed * medium * 0.52;
     color += hotRed * hot * 0.20;
-
-    /*
-       Preserve absolute black interior.
-    */
-
-    if (dist <= HORIZON) {
-        color = vec3(0.0);
-    }
 
     gl_FragColor = vec4(color, 1.0);
 }
