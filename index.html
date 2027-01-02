@@ -79,6 +79,11 @@ html, body {
 <script>
 "use strict";
 
+/* =========================================================
+   VOID MIRROR
+   WebGL organic plasma + fiery eclipse rim + binaural sync
+========================================================= */
+
 const canvas = document.getElementById("glcanvas");
 const overlay = document.getElementById("overlay");
 const startBtn = document.getElementById("startBtn");
@@ -91,6 +96,14 @@ const gl = canvas.getContext("webgl", {
     powerPreference: "high-performance"
 });
 
+if (!gl) {
+    throw new Error("WebGL is not available");
+}
+
+/* =========================================================
+   SESSION SETTINGS
+========================================================= */
+
 const SESSION_DURATION = 45 * 60;
 const TRANSITION_DURATION = 45 * 60;
 
@@ -99,23 +112,32 @@ let sessionFinished = false;
 let sessionStarted = false;
 let sessionTimer = null;
 
+/* =========================================================
+   WEBGL RESOLUTION
+========================================================= */
+
 let width = 0;
 let height = 0;
 let dpr = 1;
 
 function resize() {
     dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+
     width = window.innerWidth;
     height = window.innerHeight;
+
     canvas.width = Math.max(1, Math.floor(width * dpr));
     canvas.height = Math.max(1, Math.floor(height * dpr));
-    if (gl) {
-        gl.viewport(0, 0, canvas.width, canvas.height);
-    }
+
+    gl.viewport(0, 0, canvas.width, canvas.height);
 }
 
 window.addEventListener("resize", resize);
 resize();
+
+/* =========================================================
+   SHADERS
+========================================================= */
 
 const vertexShaderSource = `
 attribute vec2 a_position;
@@ -126,19 +148,18 @@ void main() {
 `;
 
 const fragmentShaderSource = `
-precision mediump float;
+precision highp float;
 
 uniform vec2 u_resolution;
 uniform float u_time;
 uniform vec2 u_tilt;
 uniform vec3 u_touch;
-uniform float u_beatPhase;
-uniform float u_beatFreq;
+uniform float u_beat;
+uniform float u_audioActive;
 
 #define PI 3.14159265359
 
-// Широкий черный круг: отключает OLED пиксели в абсолютный 0 по всей площади
-const float HORIZON = 0.285;
+const float HORIZON = 0.27;
 
 float hash(vec2 p) {
     return fract(
@@ -169,7 +190,7 @@ float fbm(vec2 p) {
     float value = 0.0;
     float amplitude = 0.5;
 
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 5; i++) {
         value += amplitude * noise(p);
         p = p * 2.03 + vec2(17.1, 9.2);
         amplitude *= 0.5;
@@ -205,10 +226,20 @@ void main() {
         gl_FragCoord.xy - 0.5 * u_resolution.xy
     ) / min(u_resolution.x, u_resolution.y);
 
-    vec2 coreUV = uv - u_tilt * 0.055;
-    float dist = length(coreUV);
+    /*
+       Tilt affects the outer field only.
+       The black center remains strictly anchored.
+    */
+    vec2 fieldUV = uv - u_tilt * 0.075;
 
-    // Весь круг внутри строго черный в 0 пикселей (OLED полностью выключен)
+    float dist = length(uv);
+    float fieldAngle = atan(fieldUV.y, fieldUV.x);
+    float coreAngle = atan(uv.y, uv.x);
+
+    /*
+       1. ABSOLUTE BLACK CORE (RGB 0, 0, 0).
+       Zero plasma, zero glow, pure void.
+    */
     if (dist <= HORIZON) {
         gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
@@ -216,99 +247,152 @@ void main() {
 
     float edge = dist - HORIZON;
 
-    float perspectiveFactor = smoothstep(0.0, 0.45, edge);
-    vec2 wallUV = coreUV - u_tilt * (0.14 * perspectiveFactor);
-    float angle = atan(wallUV.y, wallUV.x);
+    /*
+       Binaural rhythm pulse (synchronized with u_beat Hz).
+    */
+    float pulseWave = 0.5 + 0.5 * sin(u_time * u_beat * 2.0 * PI);
+    float binauralPulse = mix(0.35, pulseWave, u_audioActive);
 
-    float logDepth = log(edge + 0.015) * 1.8 - u_time * 0.14;
-    vec2 tunnelP = vec2(angle * 1.5, logDepth);
+    /*
+       2. OUTER DARK LAVA / PLASMA FIELD.
+    */
+    vec2 p = fieldUV;
 
     float slowTime = u_time * 0.075;
     float flowTime = u_time * 0.13;
 
     float broadNoise = fbm(
-        wallUV * 3.0 + tunnelP * 0.35 + vec2(slowTime, -slowTime * 0.7)
+        p * 3.2
+        + vec2(slowTime, -slowTime * 0.7)
     );
 
     float cloudNoise = fbm(
-        wallUV * 5.8 - tunnelP * 0.45 + vec2(-flowTime, flowTime * 0.45)
+        p * 6.0
+        + vec2(-flowTime, flowTime * 0.45)
     );
 
     float detailNoise = fbm(
-        wallUV * 12.5 + vec2(flowTime * 0.6, -flowTime)
+        p * 13.0
+        + vec2(flowTime * 0.6, -flowTime)
     );
 
     float spiralA = sin(
-        angle * 3.0
+        fieldAngle * 3.0
         - u_time * 0.11
-        + broadNoise * 4.8
-        + logDepth * 1.6
+        + broadNoise * 5.0
+        + edge * 13.0
     );
 
     float spiralB = sin(
-        angle * 5.0
+        fieldAngle * 5.0
         + u_time * 0.075
         + cloudNoise * 4.0
-        - logDepth * 2.1
+        - edge * 17.0
     );
 
     float ribbonA = exp(-abs(spiralA) * 3.5);
     float ribbonB = exp(-abs(spiralB) * 4.2);
 
-    float f1 = filament(wallUV, 0.0, 0.10);
-    float f2 = filament(wallUV.yx, 2.1, -0.075);
+    float f1 = filament(p, 0.0, 0.10);
+    float f2 = filament(p.yx, 2.1, -0.075);
+    float f3 = filament(p * 1.4, 4.3, 0.055);
 
     float plasma =
-        ribbonA * 0.38 +
-        ribbonB * 0.25 +
-        f1 * 0.18 +
-        f2 * 0.15;
+        ribbonA * 0.34 +
+        ribbonB * 0.22 +
+        f1 * 0.16 +
+        f2 * 0.13 +
+        f3 * 0.10;
 
-    float innerHaze = exp(-edge * 4.5);
-    float middleHaze = exp(-edge * 1.8);
+    float innerHaze = exp(-edge * 5.2);
+    float middleHaze = exp(-edge * 1.9);
 
     float cloud = mix(broadNoise, cloudNoise, 0.55);
-    float haze = innerHaze * (0.18 + cloud * 0.30) + middleHaze * (0.04 + detailNoise * 0.07);
 
+    float haze = innerHaze * (0.12 + cloud * 0.24);
+    haze += middleHaze * (0.025 + detailNoise * 0.055);
+
+    /*
+       Touch disturbance in the external field.
+    */
     vec2 touchUV = (
         u_touch.xy - 0.5 * u_resolution.xy
     ) / min(u_resolution.x, u_resolution.y);
 
     float touchDistance = length(uv - touchUV);
     float touchWave = exp(-touchDistance * 5.5) * u_touch.z;
-    plasma += touchWave * 0.15;
 
-    float absorptionField = 1.0 - exp(-edge * 22.0);
+    plasma += touchWave * 0.12;
+
+    float radialFade = smoothstep(HORIZON, HORIZON + 0.035, dist);
     float outerFade = 1.0 - smoothstep(0.42, 0.92, dist);
 
-    float energy = (plasma * 0.55 + haze * 0.85) * absorptionField * outerFade;
+    float energy = (plasma * 0.48 + haze * 0.75) * radialFade * outerFade;
     energy = max(energy, 0.0);
 
-    // Почти невидимое тонкое кольцо пламени по границе с лавой,
-    // вращающееся против часовой стрелки (-u_beatPhase) в такт бинауральному ритму
-    float ccwAngle = angle - u_beatPhase;
-    float flameTurbulence = noise(vec2(cos(ccwAngle) * 3.5 + sin(ccwAngle) * 3.5, u_time * 0.35));
-    float flameWave = 0.65 + 0.35 * sin(ccwAngle * 2.0 + flameTurbulence * 3.2);
-    float binauralPulse = 0.82 + 0.18 * sin(u_beatPhase);
+    vec3 deepRed = vec3(0.095, 0.0025, 0.0015);
+    vec3 bloodRed = vec3(0.32, 0.008, 0.003);
+    vec3 hotRed = vec3(0.62, 0.025, 0.006);
 
-    // Бритвенно тонкий обод на самой кромке HORIZON
-    float flameRing = exp(-edge * 240.0) * flameWave * binauralPulse * 0.15;
+    float hot = smoothstep(0.36, 0.78, energy);
+    float medium = smoothstep(0.10, 0.48, energy);
 
-    vec3 deepRed    = vec3(0.14, 0.004, 0.002);
-    vec3 bloodRed   = vec3(0.40, 0.012, 0.004);
-    vec3 hotRed     = vec3(0.72, 0.032, 0.008);
-    // Чуть светлее лавы (теплый тлеющий отблеск пламени)
-    vec3 flameColor = vec3(0.86, 0.14,  0.035);
+    vec3 color = deepRed * energy * 1.7;
+    color += bloodRed * medium * 0.52;
+    color += hotRed * hot * 0.20;
 
-    float hot    = smoothstep(0.34, 0.76, energy);
-    float medium = smoothstep(0.08, 0.45, energy);
+    /*
+       3. FIERY ECLIPSE RIM (Counter-clockwise swirling flame).
+       Anchored directly at the HORIZON edge.
+    */
+    float ccwSpin = u_time * 0.85;
 
-    vec3 color = deepRed * energy * 1.8;
-    color += bloodRed * medium * 0.55;
-    color += hotRed * hot * 0.24;
-    color += flameColor * flameRing;
+    vec2 swirlCoordA = vec2(
+        cos(coreAngle + ccwSpin),
+        sin(coreAngle + ccwSpin)
+    ) * 2.8;
 
-    if (dist <= HORIZON || length(color) < 0.0025) {
+    vec2 swirlCoordB = vec2(
+        cos(coreAngle + ccwSpin * 1.65 + 1.7),
+        sin(coreAngle + ccwSpin * 1.65 + 1.7)
+    ) * 5.4;
+
+    float flameNoise1 = fbm(swirlCoordA - vec2(edge * 16.0, u_time * 0.25));
+    float flameNoise2 = fbm(swirlCoordB - vec2(edge * 28.0, -u_time * 0.4));
+
+    float wisps = sin(coreAngle * 7.0 + ccwSpin * 2.5 + flameNoise1 * 5.5 - edge * 45.0);
+    float microWisps = sin(coreAngle * 13.0 + ccwSpin * 3.8 + flameNoise2 * 4.5 - edge * 75.0);
+
+    float flameReach = 0.0045
+        + flameNoise1 * 0.011
+        + max(0.0, wisps) * 0.0055 * flameNoise2
+        + max(0.0, microWisps) * 0.0025;
+
+    flameReach *= (0.88 + 0.28 * binauralPulse);
+
+    float rimMask = smoothstep(HORIZON, HORIZON + 0.0012, dist)
+                  * exp(-edge / max(0.002, flameReach));
+
+    float coreLine = smoothstep(HORIZON, HORIZON + 0.0008, dist)
+                   * exp(-edge * 260.0);
+
+    float fireIntensity = rimMask * (0.75 + 0.65 * flameNoise2) + coreLine * 0.85;
+    fireIntensity *= (0.82 + 0.35 * binauralPulse);
+
+    vec3 rimCrimson = vec3(0.55, 0.015, 0.002);
+    vec3 rimLava    = vec3(0.95, 0.16, 0.012);
+    vec3 rimGold    = vec3(1.00, 0.48, 0.05);
+
+    vec3 fireColor = rimCrimson * fireIntensity * 1.4;
+    fireColor += rimLava * smoothstep(0.25, 0.95, fireIntensity) * 1.15;
+    fireColor += rimGold * smoothstep(0.75, 1.55, fireIntensity) * 0.85;
+
+    color += fireColor;
+
+    /*
+       Guarantee pure #000000 inside the horizon.
+    */
+    if (dist <= HORIZON) {
         color = vec3(0.0);
     }
 
@@ -316,73 +400,80 @@ void main() {
 }
 `;
 
-let program = null;
-let resolutionLocation = null;
-let timeLocation = null;
-let tiltLocation = null;
-let touchLocation = null;
-let beatPhaseLocation = null;
-let beatFreqLocation = null;
+/* =========================================================
+   SHADER COMPILATION
+========================================================= */
 
-if (gl) {
-    function compileShader(type, source) {
-        const shader = gl.createShader(type);
-        gl.shaderSource(shader, source);
-        gl.compileShader(shader);
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-            console.error(gl.getShaderInfoLog(shader));
-            gl.deleteShader(shader);
-            return null;
-        }
-        return shader;
+function compileShader(type, source) {
+    const shader = gl.createShader(type);
+
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        const message = gl.getShaderInfoLog(shader);
+        gl.deleteShader(shader);
+
+        throw new Error("Shader compilation failed: " + message);
     }
 
-    const vs = compileShader(gl.VERTEX_SHADER, vertexShaderSource);
-    const fs = compileShader(gl.FRAGMENT_SHADER, fragmentShaderSource);
-
-    if (vs && fs) {
-        program = gl.createProgram();
-        gl.attachShader(program, vs);
-        gl.attachShader(program, fs);
-        gl.linkProgram(program);
-
-        if (gl.getProgramParameter(program, gl.LINK_STATUS)) {
-            gl.useProgram(program);
-
-            const buffer = gl.createBuffer();
-            gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-            gl.bufferData(
-                gl.ARRAY_BUFFER,
-                new Float32Array([
-                    -1, -1,
-                     1, -1,
-                    -1,  1,
-                    -1,  1,
-                     1, -1,
-                     1,  1
-                ]),
-                gl.STATIC_DRAW
-            );
-
-            const positionLocation = gl.getAttribLocation(program, "a_position");
-            gl.enableVertexAttribArray(positionLocation);
-            gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
-
-            resolutionLocation = gl.getUniformLocation(program, "u_resolution");
-            timeLocation = gl.getUniformLocation(program, "u_time");
-            tiltLocation = gl.getUniformLocation(program, "u_tilt");
-            touchLocation = gl.getUniformLocation(program, "u_touch");
-            beatPhaseLocation = gl.getUniformLocation(program, "u_beatPhase");
-            beatFreqLocation = gl.getUniformLocation(program, "u_beatFreq");
-        } else {
-            program = null;
-        }
-    }
+    return shader;
 }
+
+const vertexShader = compileShader(gl.VERTEX_SHADER, vertexShaderSource);
+const fragmentShader = compileShader(gl.FRAGMENT_SHADER, fragmentShaderSource);
+
+const program = gl.createProgram();
+
+gl.attachShader(program, vertexShader);
+gl.attachShader(program, fragmentShader);
+gl.linkProgram(program);
+
+if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error("Program link failed: " + gl.getProgramInfoLog(program));
+}
+
+gl.useProgram(program);
+
+/* =========================================================
+   FULLSCREEN GEOMETRY
+========================================================= */
+
+const buffer = gl.createBuffer();
+
+gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+
+gl.bufferData(
+    gl.ARRAY_BUFFER,
+    new Float32Array([
+        -1, -1,
+         1, -1,
+        -1,  1,
+        -1,  1,
+         1, -1,
+         1,  1
+    ]),
+    gl.STATIC_DRAW
+);
+
+const positionLocation = gl.getAttribLocation(program, "a_position");
+
+gl.enableVertexAttribArray(positionLocation);
+gl.vertexAttribPointer(positionLocation, 2, gl.FLOAT, false, 0, 0);
+
+const resolutionLocation = gl.getUniformLocation(program, "u_resolution");
+const timeLocation = gl.getUniformLocation(program, "u_time");
+const tiltLocation = gl.getUniformLocation(program, "u_tilt");
+const touchLocation = gl.getUniformLocation(program, "u_touch");
+const beatLocation = gl.getUniformLocation(program, "u_beat");
+const audioActiveLocation = gl.getUniformLocation(program, "u_audioActive");
+
+/* =========================================================
+   MOTION / TOUCH / DEVICE ORIENTATION
+========================================================= */
 
 let targetTilt = { x: 0, y: 0 };
 let currentTilt = { x: 0, y: 0 };
-let hasGyro = false;
 
 let touchState = {
     x: 0,
@@ -398,12 +489,14 @@ async function requestWakeLock() {
             wakeLock = await navigator.wakeLock.request("screen");
         }
     } catch (error) {
+        // Wake Lock may be unavailable.
     }
 }
 
 document.addEventListener("visibilitychange", async () => {
     if (document.visibilityState === "visible") {
         updateSessionTimer();
+
         if (sessionStarted && !sessionFinished) {
             await requestWakeLock();
         }
@@ -412,7 +505,6 @@ document.addEventListener("visibilitychange", async () => {
 
 function handleOrientation(event) {
     if (event.gamma !== null && event.beta !== null) {
-        hasGyro = true;
         targetTilt.x = Math.max(-1, Math.min(1, event.gamma / 35));
         targetTilt.y = Math.max(-1, Math.min(1, (event.beta - 45) / 40));
     }
@@ -425,6 +517,7 @@ async function initSensors() {
             typeof DeviceOrientationEvent.requestPermission === "function"
         ) {
             const permission = await DeviceOrientationEvent.requestPermission();
+
             if (permission === "granted") {
                 window.addEventListener("deviceorientation", handleOrientation);
             }
@@ -432,6 +525,7 @@ async function initSensors() {
             window.addEventListener("deviceorientation", handleOrientation);
         }
     } catch (error) {
+        // Touch interaction remains available.
     }
 }
 
@@ -439,11 +533,6 @@ function triggerTouch(clientX, clientY) {
     touchState.x = clientX * dpr;
     touchState.y = (height - clientY) * dpr;
     touchState.intensity = 0.8;
-
-    if (!hasGyro) {
-        targetTilt.x = ((clientX / width) - 0.5) * 1.6;
-        targetTilt.y = -((clientY / height) - 0.5) * 1.6;
-    }
 }
 
 canvas.addEventListener("touchstart", event => {
@@ -460,16 +549,14 @@ canvas.addEventListener("touchmove", event => {
     }
 }, { passive: true });
 
-canvas.addEventListener("touchend", () => {
-    if (!hasGyro) {
-        targetTilt.x = 0;
-        targetTilt.y = 0;
-    }
-}, { passive: true });
-
 canvas.addEventListener("mousedown", event => {
     triggerTouch(event.clientX, event.clientY);
 });
+
+/* =========================================================
+   AUDIO ENGINE
+   55 Hz bass + binaural difference 10 -> 4 Hz
+========================================================= */
 
 let audioContext = null;
 let masterGain = null;
@@ -491,9 +578,11 @@ function smoothstep01(value) {
 
 function getBeatFrequency() {
     if (!sessionStartTime) return 10;
+
     const elapsed = Math.max(0, (Date.now() - sessionStartTime) / 1000);
     const progress = Math.min(1, elapsed / TRANSITION_DURATION);
     const smooth = smoothstep01(progress);
+
     return 10 - 6 * smooth;
 }
 
@@ -517,6 +606,7 @@ function updateAudioFrequency() {
 
 function createAudioEngine() {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+
     if (!AudioContextClass) {
         return false;
     }
@@ -528,6 +618,7 @@ function createAudioEngine() {
     binauralGain = audioContext.createGain();
 
     const compressor = audioContext.createDynamicsCompressor();
+
     compressor.threshold.value = -18;
     compressor.knee.value = 12;
     compressor.ratio.value = 8;
@@ -535,6 +626,7 @@ function createAudioEngine() {
     compressor.release.value = 0.18;
 
     masterGain.gain.value = 0.0001;
+
     bassGain.gain.value = 0.8;
     binauralGain.gain.value = 0.65;
 
@@ -551,6 +643,7 @@ function createAudioEngine() {
     rightOscillator.frequency.value = 230;
 
     const stereoMerger = audioContext.createChannelMerger(2);
+
     const leftPan = audioContext.createStereoPanner();
     const rightPan = audioContext.createStereoPanner();
 
@@ -577,6 +670,7 @@ function createAudioEngine() {
     rightOscillator.start();
 
     audioInitialized = true;
+
     return true;
 }
 
@@ -594,16 +688,19 @@ async function startAudio() {
         }
 
         await audioContext.resume();
+
         if (audioContext.state !== "running") {
             return;
         }
 
         const now = audioContext.currentTime;
+
         masterGain.gain.cancelScheduledValues(now);
         masterGain.gain.setTargetAtTime(0.18, now, 0.35);
 
         soundEnabled = true;
         updateAudioFrequency();
+
     } catch (error) {
         soundEnabled = false;
     } finally {
@@ -618,13 +715,19 @@ function stopAudio() {
     }
 
     soundEnabled = false;
+
     const now = audioContext.currentTime;
     masterGain.gain.cancelScheduledValues(now);
     masterGain.gain.setTargetAtTime(0.0001, now, 0.25);
 }
 
+/* =========================================================
+   45-MINUTE SESSION TIMER
+========================================================= */
+
 function finishSession() {
     if (sessionFinished) return;
+
     sessionFinished = true;
 
     if (sessionTimer) {
@@ -660,11 +763,16 @@ function updateSessionTimer() {
     }
 }
 
+/* =========================================================
+   START SESSION
+========================================================= */
+
 startBtn.addEventListener("click", async () => {
     if (sessionStarted || sessionFinished) return;
 
     sessionStarted = true;
     sessionStartTime = Date.now();
+
     overlay.classList.add("hidden");
 
     sessionTimer = setInterval(updateSessionTimer, 250);
@@ -674,52 +782,56 @@ startBtn.addEventListener("click", async () => {
     await startAudio();
 });
 
+/* =========================================================
+   RENDER LOOP
+========================================================= */
+
 const renderStartTime = performance.now();
-let lastFrameTime = renderStartTime;
-let beatPhase = 0;
+let currentAudioBlend = 0;
 
 function render(now) {
     const elapsed = (now - renderStartTime) * 0.001;
-    const dt = Math.min(0.1, (now - lastFrameTime) * 0.001);
-    lastFrameTime = now;
-
-    // Синхронизация фазы вращения с текущей бинауральной частотой (10 Гц -> 4 Гц)
-    const currentBeatFreq = getBeatFrequency();
-    beatPhase += dt * currentBeatFreq * Math.PI * 2.0;
 
     currentTilt.x += (targetTilt.x - currentTilt.x) * 0.045;
     currentTilt.y += (targetTilt.y - currentTilt.y) * 0.045;
+
+    const targetAudioBlend = soundEnabled ? 1.0 : 0.0;
+    currentAudioBlend += (targetAudioBlend - currentAudioBlend) * 0.03;
 
     if (touchState.intensity > 0.001) {
         touchState.intensity *= 0.94;
 
         const centerX =
             canvas.width * 0.5 +
-            currentTilt.x * 0.055 * Math.min(canvas.width, canvas.height);
+            currentTilt.x * 0.075 *
+            Math.min(canvas.width, canvas.height);
 
         const centerY =
             canvas.height * 0.5 +
-            currentTilt.y * 0.055 * Math.min(canvas.width, canvas.height);
+            currentTilt.y * 0.075 *
+            Math.min(canvas.width, canvas.height);
 
         touchState.x += (centerX - touchState.x) * 0.025;
         touchState.y += (centerY - touchState.y) * 0.025;
     }
 
-    if (gl && program) {
-        gl.uniform2f(resolutionLocation, canvas.width, canvas.height);
-        gl.uniform1f(timeLocation, elapsed);
-        gl.uniform2f(tiltLocation, currentTilt.x, currentTilt.y);
-        gl.uniform3f(touchLocation, touchState.x, touchState.y, touchState.intensity);
-        gl.uniform1f(beatPhaseLocation, beatPhase);
-        gl.uniform1f(beatFreqLocation, currentBeatFreq);
+    gl.uniform2f(resolutionLocation, canvas.width, canvas.height);
+    gl.uniform1f(timeLocation, elapsed);
+    gl.uniform2f(tiltLocation, currentTilt.x, currentTilt.y);
+    gl.uniform3f(touchLocation, touchState.x, touchState.y, touchState.intensity);
+    gl.uniform1f(beatLocation, getBeatFrequency());
+    gl.uniform1f(audioActiveLocation, currentAudioBlend);
 
-        gl.drawArrays(gl.TRIANGLES, 0, 6);
-    }
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
 
     requestAnimationFrame(render);
 }
 
 requestAnimationFrame(render);
+
+/* =========================================================
+   RESIZE / RECOVERY
+========================================================= */
 
 window.addEventListener("pageshow", () => {
     resize();
