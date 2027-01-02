@@ -132,10 +132,13 @@ uniform vec2 u_resolution;
 uniform float u_time;
 uniform vec2 u_tilt;
 uniform vec3 u_touch;
+uniform float u_beatPhase;
+uniform float u_beatFreq;
 
 #define PI 3.14159265359
 
-const float HORIZON = 0.19;
+// Широкий черный круг: отключает OLED пиксели в абсолютный 0 по всей площади
+const float HORIZON = 0.285;
 
 float hash(vec2 p) {
     return fract(
@@ -205,6 +208,7 @@ void main() {
     vec2 coreUV = uv - u_tilt * 0.055;
     float dist = length(coreUV);
 
+    // Весь круг внутри строго черный в 0 пикселей (OLED полностью выключен)
     if (dist <= HORIZON) {
         gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
@@ -275,17 +279,26 @@ void main() {
     plasma += touchWave * 0.15;
 
     float absorptionField = 1.0 - exp(-edge * 22.0);
-    float outerFade = 1.0 - smoothstep(0.35, 0.85, dist);
-
-    float inductionRim = exp(-edge * 150.0) * 0.22;
+    float outerFade = 1.0 - smoothstep(0.42, 0.92, dist);
 
     float energy = (plasma * 0.55 + haze * 0.85) * absorptionField * outerFade;
     energy = max(energy, 0.0);
 
-    vec3 deepRed  = vec3(0.14, 0.004, 0.002);
-    vec3 bloodRed = vec3(0.40, 0.012, 0.004);
-    vec3 hotRed   = vec3(0.72, 0.032, 0.008);
-    vec3 rimTint  = vec3(0.45, 0.12,  0.14);
+    // Почти невидимое тонкое кольцо пламени по границе с лавой,
+    // вращающееся против часовой стрелки (-u_beatPhase) в такт бинауральному ритму
+    float ccwAngle = angle - u_beatPhase;
+    float flameTurbulence = noise(vec2(cos(ccwAngle) * 3.5 + sin(ccwAngle) * 3.5, u_time * 0.35));
+    float flameWave = 0.65 + 0.35 * sin(ccwAngle * 2.0 + flameTurbulence * 3.2);
+    float binauralPulse = 0.82 + 0.18 * sin(u_beatPhase);
+
+    // Бритвенно тонкий обод на самой кромке HORIZON
+    float flameRing = exp(-edge * 240.0) * flameWave * binauralPulse * 0.15;
+
+    vec3 deepRed    = vec3(0.14, 0.004, 0.002);
+    vec3 bloodRed   = vec3(0.40, 0.012, 0.004);
+    vec3 hotRed     = vec3(0.72, 0.032, 0.008);
+    // Чуть светлее лавы (теплый тлеющий отблеск пламени)
+    vec3 flameColor = vec3(0.86, 0.14,  0.035);
 
     float hot    = smoothstep(0.34, 0.76, energy);
     float medium = smoothstep(0.08, 0.45, energy);
@@ -293,9 +306,9 @@ void main() {
     vec3 color = deepRed * energy * 1.8;
     color += bloodRed * medium * 0.55;
     color += hotRed * hot * 0.24;
-    color += rimTint * inductionRim;
+    color += flameColor * flameRing;
 
-    if (dist <= HORIZON || length(color) < 0.003) {
+    if (dist <= HORIZON || length(color) < 0.0025) {
         color = vec3(0.0);
     }
 
@@ -308,6 +321,8 @@ let resolutionLocation = null;
 let timeLocation = null;
 let tiltLocation = null;
 let touchLocation = null;
+let beatPhaseLocation = null;
+let beatFreqLocation = null;
 
 if (gl) {
     function compileShader(type, source) {
@@ -357,6 +372,8 @@ if (gl) {
             timeLocation = gl.getUniformLocation(program, "u_time");
             tiltLocation = gl.getUniformLocation(program, "u_tilt");
             touchLocation = gl.getUniformLocation(program, "u_touch");
+            beatPhaseLocation = gl.getUniformLocation(program, "u_beatPhase");
+            beatFreqLocation = gl.getUniformLocation(program, "u_beatFreq");
         } else {
             program = null;
         }
@@ -658,9 +675,17 @@ startBtn.addEventListener("click", async () => {
 });
 
 const renderStartTime = performance.now();
+let lastFrameTime = renderStartTime;
+let beatPhase = 0;
 
 function render(now) {
     const elapsed = (now - renderStartTime) * 0.001;
+    const dt = Math.min(0.1, (now - lastFrameTime) * 0.001);
+    lastFrameTime = now;
+
+    // Синхронизация фазы вращения с текущей бинауральной частотой (10 Гц -> 4 Гц)
+    const currentBeatFreq = getBeatFrequency();
+    beatPhase += dt * currentBeatFreq * Math.PI * 2.0;
 
     currentTilt.x += (targetTilt.x - currentTilt.x) * 0.045;
     currentTilt.y += (targetTilt.y - currentTilt.y) * 0.045;
@@ -685,6 +710,8 @@ function render(now) {
         gl.uniform1f(timeLocation, elapsed);
         gl.uniform2f(tiltLocation, currentTilt.x, currentTilt.y);
         gl.uniform3f(touchLocation, touchState.x, touchState.y, touchState.intensity);
+        gl.uniform1f(beatPhaseLocation, beatPhase);
+        gl.uniform1f(beatFreqLocation, currentBeatFreq);
 
         gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
