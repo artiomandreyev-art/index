@@ -4,411 +4,617 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport"
- content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#000000">
-<title>PORTA ABYSSI — TOTAL BLACK</title>
+<title>VOID MIRROR — Event Horizon</title>
 
 <style>
 * {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
 }
 
 html, body {
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  background: #000000;
-  overscroll-behavior: none;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #000;
+    touch-action: none;
+}
+
+body {
+    position: fixed;
+    inset: 0;
+    color: #fff;
+    font-family: Arial, sans-serif;
 }
 
 canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  background: #000000;
-  touch-action: none;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    background: #000;
+}
+
+#startScreen {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #000;
+    transition: opacity 1.5s ease;
+}
+
+#startButton {
+    border: 1px solid rgba(150, 20, 25, .65);
+    color: rgba(210, 55, 55, .9);
+    background: rgba(15, 0, 0, .35);
+    padding: 15px 32px;
+    font-size: 11px;
+    letter-spacing: 5px;
+    border-radius: 2px;
+    cursor: pointer;
+}
+
+#startScreen.hidden {
+    opacity: 0;
+    pointer-events: none;
 }
 </style>
 </head>
 
 <body>
-<canvas id="abyss"></canvas>
+
+<canvas id="voidCanvas"></canvas>
+
+<div id="startScreen">
+    <button id="startButton">ENTER THE VOID</button>
+</div>
 
 <script>
 (() => {
 "use strict";
 
-const canvas = document.getElementById("abyss");
-
+const canvas = document.getElementById("voidCanvas");
 const gl = canvas.getContext("webgl", {
-  alpha: false,
-  antialias: false,
-  depth: false,
-  stencil: false,
-  preserveDrawingBuffer: false,
-  powerPreference: "high-performance"
+    alpha: false,
+    antialias: false,
+    depth: false,
+    stencil: false,
+    powerPreference: "high-performance"
 });
 
 if (!gl) {
-  document.body.style.background = "#000";
-  return;
+    document.body.innerHTML =
+        '<div style="background:#000;color:#900;padding:30px">WebGL недоступен</div>';
+    return;
 }
 
 const vertexSource = `
 attribute vec2 a_position;
 
 void main() {
-  gl_Position = vec4(a_position, 0.0, 1.0);
+    gl_Position = vec4(a_position, 0.0, 1.0);
 }
 `;
 
 const fragmentSource = `
-#ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
-#else
-precision mediump float;
-#endif
 
 uniform vec2 u_resolution;
 uniform float u_time;
+uniform vec2 u_tilt;
+uniform vec2 u_touch;
+uniform float u_touchPower;
 
-// Мягкий процедурный шум
+#define PI 3.14159265359
+
 float hash(vec2 p) {
-  return fract(
-    sin(dot(p, vec2(127.1, 311.7)))
-    * 43758.5453
-  );
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
 }
 
 float noise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
+    vec2 i = floor(p);
+    vec2 f = fract(p);
 
-  f = f * f * (3.0 - 2.0 * f);
+    f = f * f * (3.0 - 2.0 * f);
 
-  return mix(
-    mix(
-      hash(i),
-      hash(i + vec2(1.0, 0.0)),
-      f.x
-    ),
-    mix(
-      hash(i + vec2(0.0, 1.0)),
-      hash(i + vec2(1.0, 1.0)),
-      f.x
-    ),
-    f.y
-  );
+    float a = hash(i);
+    float b = hash(i + vec2(1.0, 0.0));
+    float c = hash(i + vec2(0.0, 1.0));
+    float d = hash(i + vec2(1.0, 1.0));
+
+    return mix(
+        mix(a, b, f.x),
+        mix(c, d, f.x),
+        f.y
+    );
 }
 
 float fbm(vec2 p) {
-  float v = 0.0;
-  float a = 0.5;
+    float value = 0.0;
+    float amplitude = 0.5;
 
-  for (int i = 0; i < 4; i++) {
-    v += noise(p) * a;
-    p *= 2.03;
-    a *= 0.5;
-  }
+    for (int i = 0; i < 5; i++) {
+        value += noise(p) * amplitude;
+        p *= 2.03;
+        amplitude *= 0.5;
+    }
 
-  return v;
+    return value;
+}
+
+float plasmaField(vec2 p, float t) {
+
+    float n1 = fbm(p * 7.0 + vec2(t * 0.12, -t * 0.08));
+    float n2 = fbm(p * 13.0 - vec2(t * 0.10, t * 0.16));
+
+    vec2 warped = p;
+
+    warped.x += (n1 - 0.5) * 0.095;
+    warped.y += (n2 - 0.5) * 0.095;
+
+    float flowA = fbm(
+        warped * vec2(17.0, 31.0) +
+        vec2(t * 0.22, -t * 0.15)
+    );
+
+    float flowB = fbm(
+        warped * vec2(35.0, 12.0) -
+        vec2(t * 0.17, t * 0.23)
+    );
+
+    float filaments = sin(
+        warped.x * 105.0 +
+        warped.y * 57.0 +
+        flowA * 8.0 -
+        t * 1.4
+    );
+
+    filaments = pow(max(0.0, filaments * 0.5 + 0.5), 5.0);
+
+    float turbulence = smoothstep(
+        0.25, 0.85,
+        flowA * 0.55 + flowB * 0.45
+    );
+
+    return filaments * 0.55 + turbulence * 0.65;
 }
 
 void main() {
 
-  vec2 uv = gl_FragCoord.xy / u_resolution.xy;
+    vec2 uv = gl_FragCoord.xy / u_resolution.xy;
 
-  vec2 p = uv - 0.5;
-  p.x *= u_resolution.x / u_resolution.y;
+    float aspect = u_resolution.x / u_resolution.y;
 
-  float r = length(p);
-  float angle = atan(p.y, p.x);
+    vec2 p = uv - 0.5;
+    p.x *= aspect;
 
-  // Размер абсолютно чёрной бездны
-  float abyssRadius = 0.30;
+    // Мягкое смещение перспективы от наклона устройства.
+    vec2 centerShift = u_tilt * 0.045;
 
-  // ВЕСЬ ВНУТРЕННИЙ ДИСК ВЫКЛЮЧЕН
-  // Никакого шума, света или текстуры.
-  if (r <= abyssRadius) {
-    gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
-    return;
-  }
+    // Касание не создаёт света в центре:
+    // оно только деформирует плазму около края.
+    centerShift += u_touch * u_touchPower * 0.012;
 
-  // Расстояние от горизонта событий
-  float d = r - abyssRadius;
+    p -= centerShift;
 
-  // За пределами узкой зоны потоков — абсолютный ноль
-  if (d > 0.075) {
-    gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
-    return;
-  }
+    float r = length(p);
+    float angle = atan(p.y, p.x);
 
-  // Очень медленное движение плазмы
-  float t = u_time * 0.12;
+    float t = u_time;
 
-  // Искривление пространственной структуры
-  float warp1 = fbm(vec2(
-    angle * 2.1 + t * 0.25,
-    d * 17.0 - t
-  ));
+    // Радиус абсолютно чёрной внутренней области.
+    const float horizon = 0.285;
 
-  float warp2 = fbm(vec2(
-    angle * 3.2 - t * 0.18,
-    d * 25.0 + t * 0.65
-  ));
+    // Ширина внешней плазменной зоны.
+    const float bandWidth = 0.105;
 
-  float warpedAngle =
-    angle
-    + (warp1 - 0.5) * 0.65
-    + (warp2 - 0.5) * 0.30;
+    float radial = r - horizon;
 
-  // Органические красные нити
-  float filamentField =
-    sin(
-      warpedAngle * 3.0
-      + warp1 * 4.0
-      - t * 0.8
-      + d * 18.0
+    // Вся область внутри горизонта — строго чёрная.
+    if (radial <= 0.0) {
+        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+
+    // За пределами плазменного слоя также абсолютный чёрный.
+    if (radial >= bandWidth) {
+        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+
+    // Координаты только для узкой зоны вокруг горизонта.
+    float edgePosition = radial / bandWidth;
+
+    vec2 polar = vec2(
+        angle * 1.8,
+        edgePosition * 4.0
     );
 
-  float filament =
-    exp(-abs(filamentField) * 5.5);
+    // Органическое движение без вращения цельного кольца.
+    float angularWarp =
+        fbm(vec2(angle * 3.0, t * 0.10)) * 0.18;
 
-  // Дополнительные тонкие потоки
-  float secondaryField =
-    sin(
-      warpedAngle * 5.0
-      - t * 0.55
-      + warp2 * 3.0
-      + d * 11.0
+    polar.x += angularWarp;
+    polar.y += sin(angle * 4.0 + t * 0.17) * 0.13;
+
+    float touchDistance = 10.0;
+
+    if (u_touchPower > 0.001) {
+        vec2 touchP = u_touch - 0.5;
+        touchP.x *= aspect;
+        touchDistance = length(p - touchP);
+    }
+
+    float touchInfluence =
+        exp(-touchDistance * 18.0) * u_touchPower;
+
+    polar.x += touchInfluence * 0.8;
+    polar.y += touchInfluence * 0.5;
+
+    float plasma = plasmaField(polar, t);
+
+    // Несколько независимых потоков плазмы.
+    float stream1 = fbm(
+        vec2(angle * 8.0, edgePosition * 12.0) +
+        vec2(t * 0.18, -t * 0.13)
     );
 
-  float secondary =
-    exp(-abs(secondaryField) * 9.0);
+    float stream2 = fbm(
+        vec2(angle * 14.0, edgePosition * 19.0) -
+        vec2(t * 0.11, t * 0.19)
+    );
 
-  // Естественная неоднородность
-  float texture = fbm(vec2(
-    warpedAngle * 3.0 + t * 0.4,
-    d * 35.0 - t * 0.75
-  ));
+    float stream3 = fbm(
+        vec2(angle * 23.0, edgePosition * 8.0) +
+        vec2(-t * 0.15, t * 0.21)
+    );
 
-  // Узкая зона свечения непосредственно у горизонта
-  float edge =
-    exp(-d * 55.0);
+    float organic =
+        stream1 * 0.45 +
+        stream2 * 0.35 +
+        stream3 * 0.20;
 
-  // Потоки растворяются в темноте
-  float outerFade =
-    1.0 - smoothstep(0.025, 0.075, d);
+    // Неровная граница потоков.
+    float distortion =
+        (organic - 0.5) * 0.045;
 
-  // Непостоянная интенсивность
-  float variation =
-    0.45 + texture * 0.85;
+    float innerFade = smoothstep(
+        0.0,
+        0.025,
+        radial + distortion
+    );
 
-  // Основная плазма
-  float plasma =
-    (
-      filament * 0.55
-      + secondary * 0.16
-    )
-    * edge
-    * outerFade
-    * variation;
+    float outerFade = 1.0 - smoothstep(
+        bandWidth * 0.68,
+        bandWidth,
+        radial - distortion
+    );
 
-  // Редкие горячие участки
-  float hotSpots =
-    pow(max(filament * texture, 0.0), 5.0)
-    * exp(-d * 90.0);
+    float envelope = innerFade * outerFade;
 
-  // Только глубокий красный.
-  // Яркость намеренно ограничена.
-  vec3 darkRed = vec3(0.055, 0.0008, 0.0025);
-  vec3 hotRed  = vec3(0.20, 0.0040, 0.0090);
+    // Локальные горячие прожилки.
+    float veins = pow(
+        max(0.0, plasma),
+        2.2
+    );
 
-  float intensity =
-    plasma * 0.65
-    + edge * 0.018
-    + hotSpots * 0.045;
+    float hotLines = pow(
+        max(0.0,
+            sin(
+                angle * 29.0 +
+                organic * 12.0 -
+                t * 0.9
+            )
+        ),
+        8.0
+    );
 
-  vec3 color =
-    darkRed * plasma
-    + hotRed * hotSpots;
+    float intensity =
+        envelope *
+        (
+            0.22 +
+            veins * 0.85 +
+            hotLines * organic * 0.75
+        );
 
-  // Тонкая непрерывная граница
-  color += darkRed * edge * 0.10;
+    intensity *= 0.72 + organic * 0.65;
 
-  // Ограничение яркости
-  color = min(color, vec3(0.10, 0.006, 0.012));
+    intensity = clamp(intensity, 0.0, 1.0);
 
-  if (intensity < 0.0015) {
-    gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
-    return;
-  }
+    // Температурная шкала: тёмная кровь -> красная лава -> жар.
+    vec3 deepRed = vec3(0.12, 0.001, 0.003);
+    vec3 bloodRed = vec3(0.48, 0.008, 0.012);
+    vec3 moltenRed = vec3(0.95, 0.025, 0.012);
+    vec3 hotCore = vec3(1.0, 0.22, 0.055);
 
-  gl_FragColor = vec4(color, 1.0);
+    vec3 color = mix(
+        deepRed,
+        bloodRed,
+        smoothstep(0.08, 0.45, intensity)
+    );
+
+    color = mix(
+        color,
+        moltenRed,
+        smoothstep(0.35, 0.75, intensity)
+    );
+
+    color = mix(
+        color,
+        hotCore,
+        smoothstep(0.82, 1.0, intensity)
+    );
+
+    // Небольшая неоднородность яркости по окружности.
+    float localPulse =
+        0.82 +
+        0.18 * sin(angle * 11.0 + t * 0.7 + organic * 4.0);
+
+    color *= localPulse;
+
+    color *= intensity;
+
+    // Чёрный остаётся чёрным — без фонового свечения.
+    gl_FragColor = vec4(color, 1.0);
 }
 `;
 
-function createShader(type, source) {
-  const shader = gl.createShader(type);
+function compileShader(type, source) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
 
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        const error = gl.getShaderInfoLog(shader);
+        console.error("Shader error:", error);
+        throw new Error(error);
+    }
 
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    console.error(gl.getShaderInfoLog(shader));
-    gl.deleteShader(shader);
-    throw new Error("GLSL shader compilation failed");
-  }
-
-  return shader;
+    return shader;
 }
 
-function createProgram() {
-  const program = gl.createProgram();
-
-  const vertex = createShader(
+const vertexShader = compileShader(
     gl.VERTEX_SHADER,
     vertexSource
-  );
+);
 
-  const fragment = createShader(
+const fragmentShader = compileShader(
     gl.FRAGMENT_SHADER,
     fragmentSource
-  );
+);
 
-  gl.attachShader(program, vertex);
-  gl.attachShader(program, fragment);
-  gl.linkProgram(program);
+const program = gl.createProgram();
 
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+gl.attachShader(program, vertexShader);
+gl.attachShader(program, fragmentShader);
+gl.linkProgram(program);
+
+if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
     throw new Error(gl.getProgramInfoLog(program));
-  }
-
-  return program;
-}
-
-let program;
-
-try {
-  program = createProgram();
-} catch (error) {
-  console.error(error);
-  return;
 }
 
 gl.useProgram(program);
 
 const vertices = new Float32Array([
-  -1, -1,
-   1, -1,
-  -1,  1,
-   1,  1
+    -1, -1,
+     1, -1,
+    -1,  1,
+     1,  1
 ]);
 
 const buffer = gl.createBuffer();
-
 gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-gl.bufferData(
-  gl.ARRAY_BUFFER,
-  vertices,
-  gl.STATIC_DRAW
+gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+
+const positionLocation = gl.getAttribLocation(
+    program,
+    "a_position"
 );
 
-const position = gl.getAttribLocation(
-  program,
-  "a_position"
-);
-
-gl.enableVertexAttribArray(position);
+gl.enableVertexAttribArray(positionLocation);
 
 gl.vertexAttribPointer(
-  position,
-  2,
-  gl.FLOAT,
-  false,
-  0,
-  0
+    positionLocation,
+    2,
+    gl.FLOAT,
+    false,
+    0,
+    0
 );
 
 const resolutionLocation =
-  gl.getUniformLocation(program, "u_resolution");
+    gl.getUniformLocation(program, "u_resolution");
 
 const timeLocation =
-  gl.getUniformLocation(program, "u_time");
+    gl.getUniformLocation(program, "u_time");
 
-// Размер дисплея
+const tiltLocation =
+    gl.getUniformLocation(program, "u_tilt");
+
+const touchLocation =
+    gl.getUniformLocation(program, "u_touch");
+
+const touchPowerLocation =
+    gl.getUniformLocation(program, "u_touchPower");
+
+let startTime = performance.now();
+
+let tiltX = 0;
+let tiltY = 0;
+
+let touchX = 0.5;
+let touchY = 0.5;
+let touchPower = 0;
+
+let lastTouchTime = 0;
+
 function resize() {
-  const dpr = Math.min(
-    window.devicePixelRatio || 1,
-    2
-  );
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-  const width = Math.max(
-    1,
-    Math.floor(window.innerWidth * dpr)
-  );
+    const width = Math.floor(
+        window.innerWidth * dpr
+    );
 
-  const height = Math.max(
-    1,
-    Math.floor(window.innerHeight * dpr)
-  );
+    const height = Math.floor(
+        window.innerHeight * dpr
+    );
 
-  if (
-    canvas.width !== width ||
-    canvas.height !== height
-  ) {
-    canvas.width = width;
-    canvas.height = height;
-  }
+    if (canvas.width !== width ||
+        canvas.height !== height) {
 
-  gl.viewport(
-    0,
-    0,
-    canvas.width,
-    canvas.height
-  );
+        canvas.width = width;
+        canvas.height = height;
 
-  gl.uniform2f(
-    resolutionLocation,
-    canvas.width,
-    canvas.height
-  );
+        gl.viewport(0, 0, width, height);
+
+        gl.uniform2f(
+            resolutionLocation,
+            width,
+            height
+        );
+    }
 }
 
 window.addEventListener("resize", resize);
 
 resize();
 
-// Непрерывная анимация
-let startTime = performance.now();
+function onOrientation(event) {
+    if (event.gamma !== null) {
+        tiltX += (
+            Math.max(-35, Math.min(35, event.gamma)) / 35 -
+            tiltX
+        ) * 0.035;
+    }
 
-function render(now) {
-
-  const elapsed =
-    (now - startTime) * 0.001;
-
-  gl.uniform1f(
-    timeLocation,
-    elapsed
-  );
-
-  gl.drawArrays(
-    gl.TRIANGLE_STRIP,
-    0,
-    4
-  );
-
-  requestAnimationFrame(render);
+    if (event.beta !== null) {
+        tiltY += (
+            Math.max(-35, Math.min(35, event.beta)) / 35 -
+            tiltY
+        ) * 0.035;
+    }
 }
 
-gl.clearColor(0, 0, 0, 1);
-gl.clear(gl.COLOR_BUFFER_BIT);
+function requestOrientation() {
+    if (
+        typeof DeviceOrientationEvent !== "undefined" &&
+        typeof DeviceOrientationEvent.requestPermission === "function"
+    ) {
+        DeviceOrientationEvent.requestPermission()
+            .then(permission => {
+                if (permission === "granted") {
+                    window.addEventListener(
+                        "deviceorientation",
+                        onOrientation
+                    );
+                }
+            })
+            .catch(console.warn);
+    } else {
+        window.addEventListener(
+            "deviceorientation",
+            onOrientation
+        );
+    }
+}
 
-requestAnimationFrame(render);
+function onTouch(event) {
+    const touch = event.touches[0] || event.changedTouches[0];
+
+    if (!touch) return;
+
+    touchX = touch.clientX / window.innerWidth;
+    touchY = 1.0 - touch.clientY / window.innerHeight;
+
+    touchPower = 1.0;
+    lastTouchTime = performance.now();
+}
+
+window.addEventListener("touchstart", onTouch, {
+    passive: true
+});
+
+window.addEventListener("touchmove", onTouch, {
+    passive: true
+});
+
+window.addEventListener("pointerdown", event => {
+    touchX = event.clientX / window.innerWidth;
+    touchY = 1.0 - event.clientY / window.innerHeight;
+
+    touchPower = 1.0;
+    lastTouchTime = performance.now();
+});
+
+function render(now) {
+    resize();
+
+    const elapsed = (now - startTime) * 0.001;
+
+    if (now - lastTouchTime > 100) {
+        touchPower *= 0.965;
+    }
+
+    if (touchPower < 0.002) {
+        touchPower = 0.0;
+    }
+
+    gl.useProgram(program);
+
+    gl.uniform1f(timeLocation, elapsed);
+
+    gl.uniform2f(
+        tiltLocation,
+        tiltX,
+        tiltY
+    );
+
+    gl.uniform2f(
+        touchLocation,
+        touchX,
+        touchY
+    );
+
+    gl.uniform1f(
+        touchPowerLocation,
+        touchPower
+    );
+
+    gl.drawArrays(
+        gl.TRIANGLE_STRIP,
+        0,
+        4
+    );
+
+    requestAnimationFrame(render);
+}
+
+document.getElementById("startButton").addEventListener(
+    "click",
+    () => {
+        requestOrientation();
+
+        document.getElementById("startScreen")
+            .classList.add("hidden");
+
+        startTime = performance.now();
+
+        requestAnimationFrame(render);
+    },
+    { once: true }
+);
 
 })();
 </script>
+
 </body>
 </html>
