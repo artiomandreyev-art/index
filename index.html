@@ -3,105 +3,187 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-
 <meta name="viewport"
-content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 
-<meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000">
 
-<title>VOID MIRROR — Absolute Void</title>
+<title>VOID MIRROR</title>
 
 <style>
 * {
     margin: 0;
     padding: 0;
     box-sizing: border-box;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
 }
 
-html,
-body {
+html, body {
     width: 100%;
     height: 100%;
     overflow: hidden;
-    background: #000000;
+    background: #000;
     touch-action: none;
-    overscroll-behavior: none;
 }
 
 body {
     position: fixed;
     inset: 0;
-    background: #000000;
 }
 
-canvas {
-    position: absolute;
+#glcanvas {
+    position: fixed;
     inset: 0;
+    display: block;
     width: 100%;
     height: 100%;
-    display: block;
-    background: #000000;
-    outline: none;
+    background: #000;
 }
+
+/* Стартовый экран исчезает после запуска */
+
+#startOverlay {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #000;
+    transition: opacity 1.5s ease;
+}
+
+#startOverlay.hidden {
+    opacity: 0;
+    pointer-events: none;
+}
+
+#startBtn {
+    color: #783030;
+    background: transparent;
+    border: 1px solid #351414;
+    border-radius: 40px;
+    padding: 15px 34px;
+    font-size: 14px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    -webkit-tap-highlight-color: transparent;
+}
+
 </style>
 </head>
 
 <body>
 
-<canvas id="voidCanvas"></canvas>
+<canvas id="glcanvas"></canvas>
+
+<div id="startOverlay">
+    <button id="startBtn">ПОГРУЖЕНИЕ</button>
+</div>
 
 <script>
-(() => {
-
 "use strict";
 
-// =====================================================
-// INITIALIZATION
-// =====================================================
+/* =========================================================
+   VOID MIRROR
+   ONLY TWO VISUAL ELEMENTS:
 
-const canvas = document.getElementById("voidCanvas");
+   1. Organic lava edge.
+   2. Absolute black central void.
+
+   No particles.
+   No stars.
+   No external field.
+   No controls after start.
+   No camera or sensors.
+========================================================= */
+
+const canvas = document.getElementById("glcanvas");
+const overlay = document.getElementById("startOverlay");
+const startBtn = document.getElementById("startBtn");
+
+const SESSION_DURATION = 45 * 60;
+
+let sessionStarted = false;
+let sessionFinished = false;
+let sessionStartTime = 0;
+let sessionTimer = null;
 
 const gl = canvas.getContext("webgl", {
     alpha: false,
     antialias: false,
     depth: false,
     stencil: false,
-    premultipliedAlpha: false,
-    preserveDrawingBuffer: false,
-    powerPreference: "high-performance"
+    powerPreference: "high-performance",
+    preserveDrawingBuffer: false
 });
 
 if (!gl) {
-    console.error("VOID MIRROR: WebGL unavailable.");
-    return;
+    throw new Error("WebGL is not available.");
 }
 
-// =====================================================
-// VERTEX SHADER
-// =====================================================
+/* =========================================================
+   DISPLAY
+========================================================= */
 
-const vertexSource = `
+function resize() {
+    const dpr = Math.min(
+        window.devicePixelRatio || 1,
+        1.5
+    );
+
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+
+    gl.viewport(
+        0,
+        0,
+        canvas.width,
+        canvas.height
+    );
+}
+
+window.addEventListener("resize", resize);
+
+window.addEventListener("orientationchange", () => {
+    setTimeout(resize, 250);
+});
+
+resize();
+
+/* =========================================================
+   VERTEX SHADER
+========================================================= */
+
+const vertexShaderSource = `
 attribute vec2 a_position;
 
 void main() {
-
-    gl_Position = vec4(
-        a_position,
-        0.0,
-        1.0
-    );
-
+    gl_Position = vec4(a_position, 0.0, 1.0);
 }
 `;
 
-// =====================================================
-// FRAGMENT SHADER
-// =====================================================
+/* =========================================================
+   FRAGMENT SHADER
 
-const fragmentSource = `
+   Центральная область:
+   строго RGB 0.0, 0.0, 0.0.
 
+   Лавовая область:
+   только узкая органическая зона вокруг горизонта.
+
+   Внешняя область:
+   строго чёрная.
+========================================================= */
+
+const fragmentShaderSource = `
 precision highp float;
 
 uniform vec2 u_resolution;
@@ -109,659 +191,359 @@ uniform float u_time;
 
 #define PI 3.14159265359
 
-// =====================================================
-// HASH
-// =====================================================
+const float HORIZON = 0.19;
+
+/* ---------------------------------------------------------
+   NOISE
+--------------------------------------------------------- */
 
 float hash(vec2 p) {
-
-    p = fract(
-        p * vec2(123.34, 456.21)
-    );
-
-    p += dot(
-        p,
-        p + 45.32
-    );
-
     return fract(
-        p.x * p.y
+        sin(dot(p, vec2(127.1, 311.7)))
+        * 43758.5453123
     );
-
 }
 
-// =====================================================
-// NOISE
-// =====================================================
-
 float noise(vec2 p) {
-
     vec2 i = floor(p);
     vec2 f = fract(p);
 
     f = f * f * (3.0 - 2.0 * f);
 
     float a = hash(i);
-
-    float b = hash(
-        i + vec2(1.0, 0.0)
-    );
-
-    float c = hash(
-        i + vec2(0.0, 1.0)
-    );
-
-    float d = hash(
-        i + vec2(1.0, 1.0)
-    );
+    float b = hash(i + vec2(1.0, 0.0));
+    float c = hash(i + vec2(0.0, 1.0));
+    float d = hash(i + vec2(1.0, 1.0));
 
     return mix(
         mix(a, b, f.x),
         mix(c, d, f.x),
         f.y
     );
-
 }
 
-// =====================================================
-// FRACTAL BROWNIAN MOTION
-// =====================================================
-
 float fbm(vec2 p) {
-
     float value = 0.0;
     float amplitude = 0.5;
 
     for (int i = 0; i < 5; i++) {
+        value += amplitude * noise(p);
 
-        value += noise(p) * amplitude;
-
-        p *= 2.03;
+        p = p * 2.03 + vec2(17.1, 9.2);
 
         amplitude *= 0.5;
-
     }
 
     return value;
-
 }
 
-// =====================================================
-// PLASMA FIELD
-// =====================================================
+/* ---------------------------------------------------------
+   ORGANIC FILAMENTS
+--------------------------------------------------------- */
 
-float plasmaField(vec2 p, float t) {
+float filament(vec2 p, float phase, float speed) {
 
     float n1 = fbm(
-        p * 7.0 +
-        vec2(t * 0.12, -t * 0.08)
+        p * vec2(2.4, 5.2)
+        + vec2(phase, u_time * speed)
     );
 
     float n2 = fbm(
-        p * 13.0 -
-        vec2(t * 0.10, t * 0.16)
+        p * vec2(4.0, 2.0)
+        - vec2(u_time * speed * 0.4, phase)
     );
 
-    vec2 warped = p;
-
-    warped.x += (n1 - 0.5) * 0.095;
-
-    warped.y += (n2 - 0.5) * 0.095;
-
-    float flowA = fbm(
-        warped * vec2(17.0, 31.0) +
-        vec2(t * 0.22, -t * 0.15)
+    float wave = sin(
+        p.y * 19.0
+        + n1 * 8.0
+        + n2 * 5.0
+        + phase
     );
 
-    float flowB = fbm(
-        warped * vec2(35.0, 12.0) -
-        vec2(t * 0.17, t * 0.23)
-    );
-
-    float filaments = sin(
-        warped.x * 105.0 +
-        warped.y * 57.0 +
-        flowA * 8.0 -
-        t * 1.4
-    );
-
-    filaments = pow(
-        max(
-            0.0,
-            filaments * 0.5 + 0.5
-        ),
-        5.0
-    );
-
-    float turbulence = smoothstep(
-        0.25,
-        0.85,
-        flowA * 0.55 + flowB * 0.45
-    );
-
-    return filaments * 0.55 +
-           turbulence * 0.65;
-
+    return exp(-abs(wave) * 5.0);
 }
 
-// =====================================================
-// MAIN SHADER
-// =====================================================
+/* ---------------------------------------------------------
+   MAIN
+--------------------------------------------------------- */
 
 void main() {
 
-    vec2 uv = gl_FragCoord.xy / u_resolution.xy;
+    vec2 uv = (
+        gl_FragCoord.xy - 0.5 * u_resolution.xy
+    ) / min(u_resolution.x, u_resolution.y);
 
-    float aspect = u_resolution.x / u_resolution.y;
+    float dist = length(uv);
 
-    vec2 p = uv - 0.5;
+    /*
+       ABSOLUTE BLACK VOID.
 
-    p.x *= aspect;
+       No light.
+       No plasma.
+       No texture.
+       No noise.
+       No glow.
+    */
 
-    float r = length(p);
-
-    float angle = atan(p.y, p.x);
-
-    float t = u_time;
-
-    // =====================================================
-    // GEOMETRY
-    // =====================================================
-
-    // Адаптивный радиус бездны.
-    // Сохраняет круг на вертикальном iPhone.
-
-    float horizon = min(
-        0.285,
-        aspect * 0.44
-    );
-
-    // Толщина лавовой кромки.
-
-    float bandWidth = horizon * 0.12;
-
-    // Расстояние от горизонта бездны.
-
-    float radial = r - horizon;
-
-    // =====================================================
-    // ABSOLUTE BLACK VOID
-    // =====================================================
-
-    // Абсолютно чёрная внутренняя область.
-    //
-    // RGB = 0, 0, 0.
-    //
-    // Без плазмы.
-    // Без шума.
-    // Без микропикселей.
-    // Без свечения.
-    // Без текстуры.
-
-    if (r <= horizon) {
-
-        gl_FragColor = vec4(
-            0.0,
-            0.0,
-            0.0,
-            1.0
-        );
-
+    if (dist <= HORIZON) {
+        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
-
     }
 
-    // =====================================================
-    // OUTER MICRO PIXELS — SOFT VOID FIELD
-    // =====================================================
+    float edge = dist - HORIZON;
 
-    if (radial >= bandWidth) {
+    /*
+       Everything beyond the lava zone
+       is absolute black.
+    */
 
-        // Стабильная сетка микропикселей.
-
-        vec2 pixelGrid = floor(
-            gl_FragCoord.xy / 3.0
-        );
-
-        float pixelSeed = hash(pixelGrid);
-
-        float slowMotion = hash(
-            pixelGrid + 17.31
-        );
-
-        // Медленное органическое движение.
-
-        float pixelWave = sin(
-            t * (0.12 + slowMotion * 0.10) +
-            pixelSeed * 6.28318
-        );
-
-        // Редкие микропиксели.
-
-        float pixelVisibility = smoothstep(
-            0.992,
-            0.9995,
-            pixelSeed
-        );
-
-        // Плавное появление после лавовой кромки.
-
-        float startFade = smoothstep(
-            bandWidth,
-            bandWidth + 0.035,
-            radial
-        );
-
-        // Очень мягкое затухание по внешнему полю.
-
-        float distanceFade = 1.0 - smoothstep(
-            0.18,
-            0.48,
-            radial
-        );
-
-        // Интенсивность микродвижения.
-
-        float microIntensity =
-            pixelVisibility *
-            (0.5 + pixelWave * 0.5) *
-            startFade *
-            distanceFade *
-            0.08;
-
-        // Почти чёрный красный оттенок.
-
-        vec3 microColor = vec3(
-            0.16,
-            0.012,
-            0.008
-        );
-
-        gl_FragColor = vec4(
-            microColor * microIntensity,
-            1.0
-        );
-
+    if (edge >= 0.29) {
+        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
-
     }
 
-    // =====================================================
-    // EVENT HORIZON — ORGANIC LAVA
-    // =====================================================
+    float angle = atan(uv.y, uv.x);
 
-    float edgePosition = radial / bandWidth;
+    vec2 p = uv;
 
-    vec2 polar = vec2(
-        angle * 1.8,
-        edgePosition * 4.0
+    float slowTime = u_time * 0.075;
+    float flowTime = u_time * 0.12;
+
+    /*
+       Organic moving structures.
+    */
+
+    float broadNoise = fbm(
+        p * 3.2
+        + vec2(slowTime, -slowTime * 0.7)
     );
 
-    // Органическое угловое искажение.
-
-    float angularWarp = fbm(
-        vec2(
-            angle * 3.0,
-            t * 0.10
-        )
-    ) * 0.18;
-
-    polar.x += angularWarp;
-
-    polar.y += sin(
-        angle * 4.0 + t * 0.17
-    ) * 0.13;
-
-    float plasma = plasmaField(
-        polar,
-        t
+    float cloudNoise = fbm(
+        p * 6.0
+        + vec2(-flowTime, flowTime * 0.45)
     );
 
-    // =====================================================
-    // INDEPENDENT PLASMA STREAMS
-    // =====================================================
-
-    float stream1 = fbm(
-        vec2(
-            angle * 8.0,
-            edgePosition * 12.0
-        ) +
-        vec2(
-            t * 0.18,
-            -t * 0.13
-        )
+    float detailNoise = fbm(
+        p * 13.0
+        + vec2(flowTime * 0.6, -flowTime)
     );
 
-    float stream2 = fbm(
-        vec2(
-            angle * 14.0,
-            edgePosition * 19.0
-        ) -
-        vec2(
-            t * 0.11,
-            t * 0.19
-        )
+    /*
+       Curved lava streams.
+    */
+
+    float spiralA = sin(
+        angle * 3.0
+        - u_time * 0.11
+        + broadNoise * 5.0
+        + edge * 13.0
     );
 
-    float stream3 = fbm(
-        vec2(
-            angle * 23.0,
-            edgePosition * 8.0
-        ) +
-        vec2(
-            -t * 0.15,
-            t * 0.21
-        )
+    float spiralB = sin(
+        angle * 5.0
+        + u_time * 0.075
+        + cloudNoise * 4.0
+        - edge * 17.0
     );
 
-    float organic =
-        stream1 * 0.45 +
-        stream2 * 0.35 +
-        stream3 * 0.20;
+    float ribbonA = exp(-abs(spiralA) * 3.5);
+    float ribbonB = exp(-abs(spiralB) * 4.2);
 
-    // =====================================================
-    // ORGANIC EDGE DISTORTION
-    // =====================================================
+    float f1 = filament(p, 0.0, 0.10);
+    float f2 = filament(p.yx, 2.1, -0.075);
+    float f3 = filament(p * 1.4, 4.3, 0.055);
 
-    // Умеренная деформация.
-    // Не позволяет лавовой кромке
-    // чрезмерно разрушаться.
+    float plasma =
+        ribbonA * 0.34 +
+        ribbonB * 0.22 +
+        f1 * 0.16 +
+        f2 * 0.13 +
+        f3 * 0.10;
 
-    float distortion =
-        (organic - 0.5) * 0.028;
+    /*
+       Soft irregular lava haze.
+       It is not a geometric outline.
+    */
+
+    float innerHaze = exp(-edge * 5.2);
+    float middleHaze = exp(-edge * 1.9);
+
+    float cloud = mix(
+        broadNoise,
+        cloudNoise,
+        0.55
+    );
+
+    float haze = innerHaze * (
+        0.12 + cloud * 0.24
+    );
+
+    haze += middleHaze * (
+        0.025 + detailNoise * 0.055
+    );
+
+    /*
+       Narrow spatial mask.
+
+       The visible energy stays near the void.
+       It fades smoothly into black.
+    */
 
     float innerFade = smoothstep(
         0.0,
         0.025,
-        radial + distortion
+        edge
     );
 
     float outerFade = 1.0 - smoothstep(
-        bandWidth * 0.68,
-        bandWidth,
-        radial - distortion
+        0.13,
+        0.29,
+        edge
     );
 
-    float envelope = innerFade * outerFade;
+    float ringMask = innerFade * outerFade;
 
-    // =====================================================
-    // PLASMA VEINS
-    // =====================================================
-
-    float veins = pow(
-        max(0.0, plasma),
-        2.2
+    float energy = (
+        plasma * 0.48 +
+        haze * 0.75
     );
 
-    float hotLines = pow(
-        max(
-            0.0,
-            sin(
-                angle * 29.0 +
-                organic * 12.0 -
-                t * 0.9
-            )
-        ),
-        8.0
-    );
+    energy *= ringMask;
 
-    float intensity =
-        envelope *
-        (
-            0.22 +
-            veins * 0.85 +
-            hotLines * organic * 0.75
-        );
+    energy = max(energy, 0.0);
 
-    intensity *=
-        0.72 + organic * 0.65;
-
-    intensity = clamp(
-        intensity,
-        0.0,
-        1.0
-    );
-
-    // =====================================================
-    // DARK LAVA COLOR
-    // =====================================================
+    /*
+       Deep crimson lava palette.
+       No white.
+       No bright artificial border.
+    */
 
     vec3 deepRed = vec3(
-        0.035,
-        0.0004,
-        0.001
+        0.095,
+        0.0025,
+        0.0015
     );
 
     vec3 bloodRed = vec3(
-        0.15,
-        0.002,
-        0.004
+        0.32,
+        0.008,
+        0.003
     );
 
-    vec3 moltenRed = vec3(
-        0.30,
-        0.009,
-        0.005
+    vec3 hotRed = vec3(
+        0.62,
+        0.025,
+        0.006
     );
 
-    vec3 hotCore = vec3(
-        0.42,
-        0.035,
-        0.009
+    float hot = smoothstep(
+        0.36,
+        0.78,
+        energy
     );
 
-    // Глубокий красный переход.
-
-    vec3 color = mix(
-        deepRed,
-        bloodRed,
-        smoothstep(
-            0.08,
-            0.45,
-            intensity
-        )
+    float medium = smoothstep(
+        0.10,
+        0.48,
+        energy
     );
 
-    color = mix(
-        color,
-        moltenRed,
-        smoothstep(
-            0.35,
-            0.75,
-            intensity
-        )
-    );
+    vec3 color = deepRed * energy * 1.7;
 
-    color = mix(
-        color,
-        hotCore,
-        smoothstep(
-            0.82,
-            1.0,
-            intensity
-        )
-    );
+    color += bloodRed * medium * 0.52;
+    color += hotRed * hot * 0.20;
 
-    // =====================================================
-    // ORGANIC PULSE
-    // =====================================================
+    /*
+       Final protection:
+       black center and black exterior.
+    */
 
-    float localPulse =
-        0.82 +
-        0.18 * sin(
-            angle * 11.0 +
-            t * 0.7 +
-            organic * 4.0
-        );
+    if (dist <= HORIZON || edge >= 0.29) {
+        color = vec3(0.0);
+    }
 
-    color *= localPulse;
-
-    // =====================================================
-    // FINAL LAVA INTENSITY
-    // =====================================================
-
-    // Приглушённая органическая плазма.
-
-    color *= intensity * 0.42;
-
-    gl_FragColor = vec4(
-        color,
-        1.0
-    );
-
+    gl_FragColor = vec4(color, 1.0);
 }
-
 `;
 
-// =====================================================
-// SHADER COMPILATION
-// =====================================================
+/* =========================================================
+   SHADER COMPILATION
+========================================================= */
 
 function compileShader(type, source) {
 
     const shader = gl.createShader(type);
 
-    if (!shader) {
-        throw new Error(
-            "Unable to create WebGL shader."
-        );
-    }
-
-    gl.shaderSource(
-        shader,
-        source
-    );
-
+    gl.shaderSource(shader, source);
     gl.compileShader(shader);
 
-    if (!gl.getShaderParameter(
-        shader,
-        gl.COMPILE_STATUS
-    )) {
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
 
-        const error = gl.getShaderInfoLog(shader);
-
-        console.error(
-            "Shader compilation error:",
-            error
-        );
+        const message = gl.getShaderInfoLog(shader);
 
         gl.deleteShader(shader);
 
-        throw new Error(error);
-
+        throw new Error(
+            "Shader compilation failed: " + message
+        );
     }
 
     return shader;
-
 }
-
-// =====================================================
-// CREATE SHADERS
-// =====================================================
 
 const vertexShader = compileShader(
     gl.VERTEX_SHADER,
-    vertexSource
+    vertexShaderSource
 );
 
 const fragmentShader = compileShader(
     gl.FRAGMENT_SHADER,
-    fragmentSource
+    fragmentShaderSource
 );
-
-// =====================================================
-// CREATE PROGRAM
-// =====================================================
 
 const program = gl.createProgram();
 
-if (!program) {
-    throw new Error(
-        "Unable to create WebGL program."
-    );
-}
-
-gl.attachShader(
-    program,
-    vertexShader
-);
-
-gl.attachShader(
-    program,
-    fragmentShader
-);
-
+gl.attachShader(program, vertexShader);
+gl.attachShader(program, fragmentShader);
 gl.linkProgram(program);
 
-if (!gl.getProgramParameter(
-    program,
-    gl.LINK_STATUS
-)) {
-
-    const error = gl.getProgramInfoLog(program);
-
-    console.error(
-        "Program linking error:",
-        error
+if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error(
+        "Program link failed: " +
+        gl.getProgramInfoLog(program)
     );
-
-    throw new Error(error);
-
 }
 
 gl.useProgram(program);
 
-// =====================================================
-// VERTEX BUFFER
-// =====================================================
-
-const vertices = new Float32Array([
-
-    -1, -1,
-     1, -1,
-    -1,  1,
-     1,  1
-
-]);
+/* =========================================================
+   FULLSCREEN GEOMETRY
+========================================================= */
 
 const buffer = gl.createBuffer();
 
-if (!buffer) {
-    throw new Error(
-        "Unable to create vertex buffer."
-    );
-}
-
-gl.bindBuffer(
-    gl.ARRAY_BUFFER,
-    buffer
-);
+gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
 
 gl.bufferData(
     gl.ARRAY_BUFFER,
-    vertices,
+    new Float32Array([
+        -1, -1,
+         1, -1,
+        -1,  1,
+
+        -1,  1,
+         1, -1,
+         1,  1
+    ]),
     gl.STATIC_DRAW
 );
-
-// =====================================================
-// POSITION ATTRIBUTE
-// =====================================================
 
 const positionLocation = gl.getAttribLocation(
     program,
     "a_position"
 );
 
-if (positionLocation < 0) {
-    throw new Error(
-        "Position attribute not found."
-    );
-}
-
-gl.enableVertexAttribArray(
-    positionLocation
-);
+gl.enableVertexAttribArray(positionLocation);
 
 gl.vertexAttribPointer(
     positionLocation,
@@ -772,123 +554,328 @@ gl.vertexAttribPointer(
     0
 );
 
-// =====================================================
-// UNIFORM LOCATIONS
-// =====================================================
+const resolutionLocation = gl.getUniformLocation(
+    program,
+    "u_resolution"
+);
 
-const resolutionLocation =
-    gl.getUniformLocation(
-        program,
-        "u_resolution"
+const timeLocation = gl.getUniformLocation(
+    program,
+    "u_time"
+);
+
+/* =========================================================
+   AUDIO
+
+   Starts only after the user's initial tap.
+   No sound controls are displayed.
+========================================================= */
+
+let audioContext = null;
+let masterGain = null;
+
+let bassOscillator = null;
+let leftOscillator = null;
+let rightOscillator = null;
+
+let audioInitialized = false;
+
+function getBeatFrequency() {
+
+    if (!sessionStartTime) return 10;
+
+    const elapsed = Math.max(
+        0,
+        (Date.now() - sessionStartTime) / 1000
     );
 
-const timeLocation =
-    gl.getUniformLocation(
-        program,
-        "u_time"
+    const progress = Math.min(
+        1,
+        elapsed / SESSION_DURATION
     );
 
-if (
-    resolutionLocation === null ||
-    timeLocation === null
-) {
+    const smooth = progress * progress * (3.0 - 2.0 * progress);
 
-    throw new Error(
-        "Shader uniform not found."
-    );
-
+    return 10.0 - 6.0 * smooth;
 }
 
-// =====================================================
-// DISPLAY RESOLUTION
-// =====================================================
+function createAudioEngine() {
 
-function resize() {
+    const AudioContextClass =
+        window.AudioContext ||
+        window.webkitAudioContext;
 
-    // Ограничение DPR для производительности iPhone.
+    if (!AudioContextClass) return false;
 
-    const dpr = Math.min(
-        window.devicePixelRatio || 1,
-        2
-    );
+    audioContext = new AudioContextClass();
 
-    const width = Math.max(
-        1,
-        Math.floor(
-            window.innerWidth * dpr
-        )
-    );
+    masterGain = audioContext.createGain();
 
-    const height = Math.max(
-        1,
-        Math.floor(
-            window.innerHeight * dpr
-        )
-    );
+    const bassGain = audioContext.createGain();
+    const binauralGain = audioContext.createGain();
+
+    const compressor =
+        audioContext.createDynamicsCompressor();
+
+    compressor.threshold.value = -18;
+    compressor.knee.value = 12;
+    compressor.ratio.value = 8;
+    compressor.attack.value = 0.005;
+    compressor.release.value = 0.18;
+
+    masterGain.gain.value = 0.0001;
+
+    bassGain.gain.value = 0.8;
+    binauralGain.gain.value = 0.65;
+
+    bassOscillator = audioContext.createOscillator();
+    leftOscillator = audioContext.createOscillator();
+    rightOscillator = audioContext.createOscillator();
+
+    bassOscillator.type = "sine";
+    leftOscillator.type = "sine";
+    rightOscillator.type = "sine";
+
+    bassOscillator.frequency.value = 55;
+    leftOscillator.frequency.value = 220;
+    rightOscillator.frequency.value = 230;
+
+    const merger = audioContext.createChannelMerger(2);
+
+    const leftPan = audioContext.createStereoPanner();
+    const rightPan = audioContext.createStereoPanner();
+
+    leftPan.pan.value = -1;
+    rightPan.pan.value = 1;
+
+    bassOscillator.connect(bassGain);
+    bassGain.connect(masterGain);
+
+    leftOscillator.connect(leftPan);
+    rightOscillator.connect(rightPan);
+
+    leftPan.connect(merger, 0, 0);
+    rightPan.connect(merger, 0, 1);
+
+    merger.connect(binauralGain);
+    binauralGain.connect(masterGain);
+
+    masterGain.connect(compressor);
+    compressor.connect(audioContext.destination);
+
+    bassOscillator.start();
+    leftOscillator.start();
+    rightOscillator.start();
+
+    audioInitialized = true;
+
+    return true;
+}
+
+async function startAudio() {
+
+    try {
+
+        if (!audioInitialized) {
+
+            if (!createAudioEngine()) return;
+        }
+
+        await audioContext.resume();
+
+        if (audioContext.state !== "running") return;
+
+        const now = audioContext.currentTime;
+
+        masterGain.gain.cancelScheduledValues(now);
+
+        masterGain.gain.setTargetAtTime(
+            0.35,
+            now,
+            0.35
+        );
+
+        updateAudioFrequency();
+
+    } catch (error) {
+        console.warn("Audio could not start:", error);
+    }
+}
+
+function updateAudioFrequency() {
 
     if (
-        canvas.width !== width ||
-        canvas.height !== height
+        !audioInitialized ||
+        audioContext.state !== "running"
     ) {
-
-        canvas.width = width;
-        canvas.height = height;
-
-        gl.viewport(
-            0,
-            0,
-            width,
-            height
-        );
-
-        gl.uniform2f(
-            resolutionLocation,
-            width,
-            height
-        );
-
+        return;
     }
 
+    const now = audioContext.currentTime;
+    const beat = getBeatFrequency();
+
+    leftOscillator.frequency.setTargetAtTime(
+        220,
+        now,
+        0.25
+    );
+
+    rightOscillator.frequency.setTargetAtTime(
+        220 + beat,
+        now,
+        0.25
+    );
 }
 
-// =====================================================
-// RESIZE EVENTS
-// =====================================================
+function stopAudio() {
 
-window.addEventListener(
-    "resize",
-    resize,
-    { passive: true }
-);
+    if (
+        !audioInitialized ||
+        !audioContext ||
+        audioContext.state === "closed"
+    ) {
+        return;
+    }
 
-window.addEventListener(
-    "orientationchange",
-    resize,
-    { passive: true }
-);
+    const now = audioContext.currentTime;
 
-// Первоначальная настройка.
+    masterGain.gain.cancelScheduledValues(now);
 
-resize();
+    masterGain.gain.setTargetAtTime(
+        0.0001,
+        now,
+        0.5
+    );
 
-// =====================================================
-// CONTINUOUS TIME
-// =====================================================
+    setTimeout(() => {
 
-const startTime = performance.now();
+        if (
+            audioContext &&
+            audioContext.state !== "closed"
+        ) {
+            audioContext.suspend();
+        }
 
-// =====================================================
-// AUTONOMOUS RENDER LOOP
-// =====================================================
+    }, 2500);
+}
+
+/* =========================================================
+   45-MINUTE SESSION
+   No timer or status is displayed.
+========================================================= */
+
+function finishSession() {
+
+    if (sessionFinished) return;
+
+    sessionFinished = true;
+
+    if (sessionTimer) {
+        clearInterval(sessionTimer);
+        sessionTimer = null;
+    }
+
+    stopAudio();
+}
+
+function updateSession() {
+
+    if (!sessionStarted || sessionFinished) return;
+
+    const elapsed =
+        (Date.now() - sessionStartTime) / 1000;
+
+    if (elapsed >= SESSION_DURATION) {
+        finishSession();
+        return;
+    }
+
+    updateAudioFrequency();
+}
+
+/* =========================================================
+   START
+========================================================= */
+
+let wakeLock = null;
+
+async function requestWakeLock() {
+
+    try {
+
+        if ("wakeLock" in navigator) {
+            wakeLock = await navigator.wakeLock.request("screen");
+        }
+
+    } catch (error) {
+        // Wake Lock may be unavailable.
+    }
+}
+
+startBtn.addEventListener("click", async () => {
+
+    if (sessionStarted) return;
+
+    sessionStarted = true;
+    sessionStartTime = Date.now();
+
+    /*
+       Remove the interface.
+       Only the lava edge and black void remain.
+    */
+
+    overlay.classList.add("hidden");
+
+    /*
+       Audio starts from the initial user gesture.
+    */
+
+    await startAudio();
+
+    await requestWakeLock();
+
+    sessionTimer = setInterval(
+        updateSession,
+        1000
+    );
+
+}, { once: true });
+
+document.addEventListener("visibilitychange", async () => {
+
+    if (document.visibilityState === "visible") {
+
+        if (sessionStarted && !sessionFinished) {
+            await requestWakeLock();
+
+            if (
+                audioInitialized &&
+                audioContext.state !== "running"
+            ) {
+                await startAudio();
+            }
+        }
+
+        updateSession();
+    }
+});
+
+/* =========================================================
+   RENDER LOOP
+========================================================= */
+
+const renderStartTime = performance.now();
 
 function render(now) {
 
-    resize();
-
     const elapsed =
-        (now - startTime) * 0.001;
+        (now - renderStartTime) * 0.001;
 
-    gl.useProgram(program);
+    gl.uniform2f(
+        resolutionLocation,
+        canvas.width,
+        canvas.height
+    );
 
     gl.uniform1f(
         timeLocation,
@@ -896,24 +883,30 @@ function render(now) {
     );
 
     gl.drawArrays(
-        gl.TRIANGLE_STRIP,
+        gl.TRIANGLES,
         0,
-        4
+        6
     );
 
     requestAnimationFrame(render);
-
 }
 
-// =====================================================
-// START VOID MIRROR
-// =====================================================
+gl.clearColor(0, 0, 0, 1);
+gl.clear(gl.COLOR_BUFFER_BIT);
 
 requestAnimationFrame(render);
 
-})();
+/* =========================================================
+   PAGE RECOVERY
+========================================================= */
+
+window.addEventListener("pageshow", () => {
+
+    resize();
+    updateSession();
+
+});
 
 </script>
-
 </body>
 </html>
