@@ -3,16 +3,20 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#000000">
-<title>VOID MIRROR — Event Horizon</title>
+<title>VOID MIRROR</title>
 
 <style>
 * {
     margin: 0;
     padding: 0;
     box-sizing: border-box;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
 }
 
 html, body {
@@ -21,66 +25,159 @@ html, body {
     overflow: hidden;
     background: #000;
     touch-action: none;
+    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
-body {
+#glcanvas {
     position: fixed;
     inset: 0;
-    color: #fff;
-    font-family: Arial, sans-serif;
-}
-
-canvas {
-    position: absolute;
-    inset: 0;
+    display: block;
     width: 100%;
     height: 100%;
-    display: block;
     background: #000;
 }
 
-#startScreen {
-    position: absolute;
+#overlay {
+    position: fixed;
     inset: 0;
-    z-index: 5;
+    z-index: 10;
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
     background: #000;
+    padding: 24px;
+    text-align: center;
     transition: opacity 1.5s ease;
 }
 
-#startButton {
-    border: 1px solid rgba(150, 20, 25, .65);
-    color: rgba(210, 55, 55, .9);
-    background: rgba(15, 0, 0, .35);
-    padding: 15px 32px;
-    font-size: 11px;
-    letter-spacing: 5px;
-    border-radius: 2px;
-    cursor: pointer;
-}
-
-#startScreen.hidden {
+#overlay.hidden {
     opacity: 0;
     pointer-events: none;
+}
+
+#startBtn {
+    color: #783030;
+    background: transparent;
+    border: 1px solid #351414;
+    border-radius: 40px;
+    padding: 15px 34px;
+    font-size: 15px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+}
+
+.hint {
+    margin-top: 20px;
+    max-width: 270px;
+    color: #393030;
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+#controls {
+    position: fixed;
+    z-index: 5;
+    left: 0;
+    right: 0;
+    bottom: max(22px, env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    opacity: 0.48;
+    transition: opacity .4s ease;
+    pointer-events: none;
+}
+
+#controls:active,
+#controls:focus-within {
+    opacity: .9;
+}
+
+#soundBtn {
+    pointer-events: auto;
+    color: #783030;
+    background: rgba(0,0,0,.7);
+    border: 1px solid #351414;
+    border-radius: 30px;
+    padding: 9px 22px;
+    font-size: 11px;
+    letter-spacing: 2px;
+}
+
+#soundBtn:disabled {
+    opacity: .45;
+}
+
+#volume {
+    pointer-events: auto;
+    width: 150px;
+    height: 3px;
+    accent-color: #783030;
+}
+
+#timer {
+    color: #4b2929;
+    font-size: 10px;
+    letter-spacing: 2px;
+    font-variant-numeric: tabular-nums;
+}
+
+#status {
+    color: #392323;
+    font-size: 9px;
+    letter-spacing: 1px;
 }
 </style>
 </head>
 
 <body>
 
-<canvas id="voidCanvas"></canvas>
+<canvas id="glcanvas"></canvas>
 
-<div id="startScreen">
-    <button id="startButton">ENTER THE VOID</button>
+<div id="overlay">
+    <button id="startBtn">Погружение</button>
+    <div class="hint">
+        Используйте в темноте.
+        Смотрите в центр без напряжения.
+        Внешнее поле продолжает движение вокруг абсолютной пустоты.
+    </div>
+</div>
+
+<div id="controls">
+    <button id="soundBtn" disabled>ЗВУК: ВЫКЛ</button>
+
+    <input
+        id="volume"
+        type="range"
+        min="0"
+        max="0.35"
+        step="0.005"
+        value="0.18"
+    >
+
+    <div id="timer">45:00</div>
+    <div id="status">VOID MIRROR</div>
 </div>
 
 <script>
-(() => {
 "use strict";
 
-const canvas = document.getElementById("voidCanvas");
+/* =========================================================
+   VOID MIRROR
+   WebGL organic plasma + absolute black central void
+   iPhone Safari / standalone HTML
+========================================================= */
+
+const canvas = document.getElementById("glcanvas");
+const overlay = document.getElementById("overlay");
+const startBtn = document.getElementById("startBtn");
+const soundBtn = document.getElementById("soundBtn");
+const volumeSlider = document.getElementById("volume");
+const timerDisplay = document.getElementById("timer");
+const statusDisplay = document.getElementById("status");
+
 const gl = canvas.getContext("webgl", {
     alpha: false,
     antialias: false,
@@ -90,12 +187,51 @@ const gl = canvas.getContext("webgl", {
 });
 
 if (!gl) {
-    document.body.innerHTML =
-        '<div style="background:#000;color:#900;padding:30px">WebGL недоступен</div>';
-    return;
+    statusDisplay.textContent = "WEBGL NOT AVAILABLE";
+    throw new Error("WebGL is not available");
 }
 
-const vertexSource = `
+/* =========================================================
+   SESSION SETTINGS
+========================================================= */
+
+const SESSION_DURATION = 45 * 60;
+const TRANSITION_DURATION = 45 * 60;
+
+let sessionStartTime = 0;
+let sessionFinished = false;
+let sessionStarted = false;
+let sessionTimer = null;
+let lastTimerText = "";
+
+/* =========================================================
+   WEBGL RESOLUTION
+========================================================= */
+
+let width = 0;
+let height = 0;
+let dpr = 1;
+
+function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+
+    width = window.innerWidth;
+    height = window.innerHeight;
+
+    canvas.width = Math.max(1, Math.floor(width * dpr));
+    canvas.height = Math.max(1, Math.floor(height * dpr));
+
+    gl.viewport(0, 0, canvas.width, canvas.height);
+}
+
+window.addEventListener("resize", resize);
+resize();
+
+/* =========================================================
+   SHADERS
+========================================================= */
+
+const vertexShaderSource = `
 attribute vec2 a_position;
 
 void main() {
@@ -103,21 +239,23 @@ void main() {
 }
 `;
 
-const fragmentSource = `
+const fragmentShaderSource = `
 precision highp float;
 
 uniform vec2 u_resolution;
 uniform float u_time;
 uniform vec2 u_tilt;
-uniform vec2 u_touch;
-uniform float u_touchPower;
+uniform vec3 u_touch;
 
 #define PI 3.14159265359
 
+const float HORIZON = 0.19;
+
 float hash(vec2 p) {
-    p = fract(p * vec2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
+    return fract(
+        sin(dot(p, vec2(127.1, 311.7)))
+        * 43758.5453123
+    );
 }
 
 float noise(vec2 p) {
@@ -143,240 +281,228 @@ float fbm(vec2 p) {
     float amplitude = 0.5;
 
     for (int i = 0; i < 5; i++) {
-        value += noise(p) * amplitude;
-        p *= 2.03;
+        value += amplitude * noise(p);
+        p = p * 2.03 + vec2(17.1, 9.2);
         amplitude *= 0.5;
     }
 
     return value;
 }
 
-float plasmaField(vec2 p, float t) {
-
-    float n1 = fbm(p * 7.0 + vec2(t * 0.12, -t * 0.08));
-    float n2 = fbm(p * 13.0 - vec2(t * 0.10, t * 0.16));
-
-    vec2 warped = p;
-
-    warped.x += (n1 - 0.5) * 0.095;
-    warped.y += (n2 - 0.5) * 0.095;
-
-    float flowA = fbm(
-        warped * vec2(17.0, 31.0) +
-        vec2(t * 0.22, -t * 0.15)
+float filament(vec2 p, float phase, float speed) {
+    float n1 = fbm(
+        p * vec2(2.4, 5.2)
+        + vec2(phase, u_time * speed)
     );
 
-    float flowB = fbm(
-        warped * vec2(35.0, 12.0) -
-        vec2(t * 0.17, t * 0.23)
+    float n2 = fbm(
+        p * vec2(4.0, 2.0)
+        - vec2(u_time * speed * 0.4, phase)
     );
 
-    float filaments = sin(
-        warped.x * 105.0 +
-        warped.y * 57.0 +
-        flowA * 8.0 -
-        t * 1.4
+    float wave = sin(
+        p.y * 19.0
+        + n1 * 8.0
+        + n2 * 5.0
+        + phase
     );
 
-    filaments = pow(max(0.0, filaments * 0.5 + 0.5), 5.0);
-
-    float turbulence = smoothstep(
-        0.25, 0.85,
-        flowA * 0.55 + flowB * 0.45
-    );
-
-    return filaments * 0.55 + turbulence * 0.65;
+    return exp(-abs(wave) * 5.0);
 }
 
 void main() {
 
-    vec2 uv = gl_FragCoord.xy / u_resolution.xy;
+    vec2 uv = (
+        gl_FragCoord.xy - 0.5 * u_resolution.xy
+    ) / min(u_resolution.x, u_resolution.y);
 
-    float aspect = u_resolution.x / u_resolution.y;
+    /*
+       Tilt affects the outer field only.
+       The black center remains anchored.
+    */
 
-    vec2 p = uv - 0.5;
-    p.x *= aspect;
+    vec2 fieldUV = uv - u_tilt * 0.075;
 
-    // Мягкое смещение перспективы от наклона устройства.
-    vec2 centerShift = u_tilt * 0.045;
+    float dist = length(uv);
+    float angle = atan(fieldUV.y, fieldUV.x);
 
-    // Касание не создаёт света в центре:
-    // оно только деформирует плазму около края.
-    centerShift += u_touch * u_touchPower * 0.012;
+    /*
+       ABSOLUTE BLACK CORE.
+       No plasma, no touch light, no glow.
+    */
 
-    p -= centerShift;
-
-    float r = length(p);
-    float angle = atan(p.y, p.x);
-
-    float t = u_time;
-
-    // Радиус абсолютно чёрной внутренней области.
-    const float horizon = 0.285;
-
-    // Ширина внешней плазменной зоны.
-    const float bandWidth = 0.105;
-
-    float radial = r - horizon;
-
-    // Вся область внутри горизонта — строго чёрная.
-    if (radial <= 0.0) {
+    if (dist <= HORIZON) {
         gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
 
-    // За пределами плазменного слоя также абсолютный чёрный.
-    if (radial >= bandWidth) {
-        gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
-        return;
-    }
+    float edge = dist - HORIZON;
 
-    // Координаты только для узкой зоны вокруг горизонта.
-    float edgePosition = radial / bandWidth;
+    /*
+       Organic moving field.
+    */
 
-    vec2 polar = vec2(
-        angle * 1.8,
-        edgePosition * 4.0
+    vec2 p = fieldUV;
+
+    float slowTime = u_time * 0.075;
+    float flowTime = u_time * 0.13;
+
+    float broadNoise = fbm(
+        p * 3.2
+        + vec2(slowTime, -slowTime * 0.7)
     );
 
-    // Органическое движение без вращения цельного кольца.
-    float angularWarp =
-        fbm(vec2(angle * 3.0, t * 0.10)) * 0.18;
-
-    polar.x += angularWarp;
-    polar.y += sin(angle * 4.0 + t * 0.17) * 0.13;
-
-    float touchDistance = 10.0;
-
-    if (u_touchPower > 0.001) {
-        vec2 touchP = u_touch - 0.5;
-        touchP.x *= aspect;
-        touchDistance = length(p - touchP);
-    }
-
-    float touchInfluence =
-        exp(-touchDistance * 18.0) * u_touchPower;
-
-    polar.x += touchInfluence * 0.8;
-    polar.y += touchInfluence * 0.5;
-
-    float plasma = plasmaField(polar, t);
-
-    // Несколько независимых потоков плазмы.
-    float stream1 = fbm(
-        vec2(angle * 8.0, edgePosition * 12.0) +
-        vec2(t * 0.18, -t * 0.13)
+    float cloudNoise = fbm(
+        p * 6.0
+        + vec2(-flowTime, flowTime * 0.45)
     );
 
-    float stream2 = fbm(
-        vec2(angle * 14.0, edgePosition * 19.0) -
-        vec2(t * 0.11, t * 0.19)
+    float detailNoise = fbm(
+        p * 13.0
+        + vec2(flowTime * 0.6, -flowTime)
     );
 
-    float stream3 = fbm(
-        vec2(angle * 23.0, edgePosition * 8.0) +
-        vec2(-t * 0.15, t * 0.21)
+    /*
+       Radial flow and curved plasma ribbons.
+    */
+
+    float spiralA = sin(
+        angle * 3.0
+        - u_time * 0.11
+        + broadNoise * 5.0
+        + edge * 13.0
     );
 
-    float organic =
-        stream1 * 0.45 +
-        stream2 * 0.35 +
-        stream3 * 0.20;
+    float spiralB = sin(
+        angle * 5.0
+        + u_time * 0.075
+        + cloudNoise * 4.0
+        - edge * 17.0
+    );
 
-    // Неровная граница потоков.
-    float distortion =
-        (organic - 0.5) * 0.045;
+    float ribbonA = exp(-abs(spiralA) * 3.5);
+    float ribbonB = exp(-abs(spiralB) * 4.2);
 
-    float innerFade = smoothstep(
-        0.0,
-        0.025,
-        radial + distortion
+    float f1 = filament(p, 0.0, 0.10);
+    float f2 = filament(p.yx, 2.1, -0.075);
+    float f3 = filament(p * 1.4, 4.3, 0.055);
+
+    float plasma =
+        ribbonA * 0.34 +
+        ribbonB * 0.22 +
+        f1 * 0.16 +
+        f2 * 0.13 +
+        f3 * 0.10;
+
+    /*
+       Soft volumetric haze around the void.
+    */
+
+    float innerHaze = exp(-edge * 5.2);
+    float middleHaze = exp(-edge * 1.9);
+
+    float cloud = mix(
+        broadNoise,
+        cloudNoise,
+        0.55
+    );
+
+    float haze = innerHaze * (
+        0.12 + cloud * 0.24
+    );
+
+    haze += middleHaze * (
+        0.025 + detailNoise * 0.055
+    );
+
+    /*
+       Touch creates a temporary disturbance
+       only in the external plasma field.
+    */
+
+    vec2 touchUV = (
+        u_touch.xy - 0.5 * u_resolution.xy
+    ) / min(u_resolution.x, u_resolution.y);
+
+    float touchDistance = length(uv - touchUV);
+
+    float touchWave = exp(-touchDistance * 5.5)
+        * u_touch.z;
+
+    plasma += touchWave * 0.12;
+
+    /*
+       Smooth intensity.
+       Keep the outer screen predominantly black.
+    */
+
+    float radialFade = smoothstep(
+        HORIZON,
+        HORIZON + 0.055,
+        dist
     );
 
     float outerFade = 1.0 - smoothstep(
-        bandWidth * 0.68,
-        bandWidth,
-        radial - distortion
+        0.35,
+        0.85,
+        dist
     );
 
-    float envelope = innerFade * outerFade;
-
-    // Локальные горячие прожилки.
-    float veins = pow(
-        max(0.0, plasma),
-        2.2
+    float energy = (
+        plasma * 0.48 +
+        haze * 0.75
     );
 
-    float hotLines = pow(
-        max(0.0,
-            sin(
-                angle * 29.0 +
-                organic * 12.0 -
-                t * 0.9
-            )
-        ),
-        8.0
-    );
+    energy *= radialFade;
+    energy *= outerFade;
 
-    float intensity =
-        envelope *
-        (
-            0.22 +
-            veins * 0.85 +
-            hotLines * organic * 0.75
-        );
+    energy = max(energy, 0.0);
 
-    intensity *= 0.72 + organic * 0.65;
+    /*
+       Deep crimson palette.
+       No white or bright central outline.
+    */
 
-    intensity = clamp(intensity, 0.0, 1.0);
+    vec3 deepRed = vec3(0.095, 0.0025, 0.0015);
+    vec3 bloodRed = vec3(0.32, 0.008, 0.003);
+    vec3 hotRed = vec3(0.62, 0.025, 0.006);
 
-    // Температурная шкала: тёмная кровь -> красная лава -> жар.
-    vec3 deepRed = vec3(0.12, 0.001, 0.003);
-    vec3 bloodRed = vec3(0.48, 0.008, 0.012);
-    vec3 moltenRed = vec3(0.95, 0.025, 0.012);
-    vec3 hotCore = vec3(1.0, 0.22, 0.055);
+    float hot = smoothstep(0.36, 0.78, energy);
+    float medium = smoothstep(0.10, 0.48, energy);
 
-    vec3 color = mix(
-        deepRed,
-        bloodRed,
-        smoothstep(0.08, 0.45, intensity)
-    );
+    vec3 color = deepRed * energy * 1.7;
+    color += bloodRed * medium * 0.52;
+    color += hotRed * hot * 0.20;
 
-    color = mix(
-        color,
-        moltenRed,
-        smoothstep(0.35, 0.75, intensity)
-    );
+    /*
+       Preserve absolute black interior.
+    */
 
-    color = mix(
-        color,
-        hotCore,
-        smoothstep(0.82, 1.0, intensity)
-    );
+    if (dist <= HORIZON) {
+        color = vec3(0.0);
+    }
 
-    // Небольшая неоднородность яркости по окружности.
-    float localPulse =
-        0.82 +
-        0.18 * sin(angle * 11.0 + t * 0.7 + organic * 4.0);
-
-    color *= localPulse;
-
-    color *= intensity;
-
-    // Чёрный остаётся чёрным — без фонового свечения.
     gl_FragColor = vec4(color, 1.0);
 }
 `;
 
+/* =========================================================
+   SHADER COMPILATION
+========================================================= */
+
 function compileShader(type, source) {
     const shader = gl.createShader(type);
+
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
 
     if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-        const error = gl.getShaderInfoLog(shader);
-        console.error("Shader error:", error);
-        throw new Error(error);
+        const message = gl.getShaderInfoLog(shader);
+        gl.deleteShader(shader);
+
+        throw new Error(
+            "Shader compilation failed: " + message
+        );
     }
 
     return shader;
@@ -384,12 +510,12 @@ function compileShader(type, source) {
 
 const vertexShader = compileShader(
     gl.VERTEX_SHADER,
-    vertexSource
+    vertexShaderSource
 );
 
 const fragmentShader = compileShader(
     gl.FRAGMENT_SHADER,
-    fragmentSource
+    fragmentShaderSource
 );
 
 const program = gl.createProgram();
@@ -399,21 +525,33 @@ gl.attachShader(program, fragmentShader);
 gl.linkProgram(program);
 
 if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    throw new Error(gl.getProgramInfoLog(program));
+    throw new Error(
+        "Program link failed: " + gl.getProgramInfoLog(program)
+    );
 }
 
 gl.useProgram(program);
 
-const vertices = new Float32Array([
-    -1, -1,
-     1, -1,
-    -1,  1,
-     1,  1
-]);
+/* =========================================================
+   FULLSCREEN GEOMETRY
+========================================================= */
 
 const buffer = gl.createBuffer();
+
 gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+
+gl.bufferData(
+    gl.ARRAY_BUFFER,
+    new Float32Array([
+        -1, -1,
+         1, -1,
+        -1,  1,
+        -1,  1,
+         1, -1,
+         1,  1
+    ]),
+    gl.STATIC_DRAW
+);
 
 const positionLocation = gl.getAttribLocation(
     program,
@@ -431,190 +569,585 @@ gl.vertexAttribPointer(
     0
 );
 
-const resolutionLocation =
-    gl.getUniformLocation(program, "u_resolution");
+const resolutionLocation = gl.getUniformLocation(
+    program,
+    "u_resolution"
+);
 
-const timeLocation =
-    gl.getUniformLocation(program, "u_time");
+const timeLocation = gl.getUniformLocation(
+    program,
+    "u_time"
+);
 
-const tiltLocation =
-    gl.getUniformLocation(program, "u_tilt");
+const tiltLocation = gl.getUniformLocation(
+    program,
+    "u_tilt"
+);
 
-const touchLocation =
-    gl.getUniformLocation(program, "u_touch");
+const touchLocation = gl.getUniformLocation(
+    program,
+    "u_touch"
+);
 
-const touchPowerLocation =
-    gl.getUniformLocation(program, "u_touchPower");
+/* =========================================================
+   MOTION / TOUCH / DEVICE ORIENTATION
+========================================================= */
 
-let startTime = performance.now();
+let targetTilt = { x: 0, y: 0 };
+let currentTilt = { x: 0, y: 0 };
 
-let tiltX = 0;
-let tiltY = 0;
+let touchState = {
+    x: 0,
+    y: 0,
+    intensity: 0
+};
 
-let touchX = 0.5;
-let touchY = 0.5;
-let touchPower = 0;
+let wakeLock = null;
 
-let lastTouchTime = 0;
-
-function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-
-    const width = Math.floor(
-        window.innerWidth * dpr
-    );
-
-    const height = Math.floor(
-        window.innerHeight * dpr
-    );
-
-    if (canvas.width !== width ||
-        canvas.height !== height) {
-
-        canvas.width = width;
-        canvas.height = height;
-
-        gl.viewport(0, 0, width, height);
-
-        gl.uniform2f(
-            resolutionLocation,
-            width,
-            height
-        );
+async function requestWakeLock() {
+    try {
+        if ("wakeLock" in navigator) {
+            wakeLock = await navigator.wakeLock.request("screen");
+        }
+    } catch (error) {
+        // Wake Lock may be unavailable.
     }
 }
 
-window.addEventListener("resize", resize);
+document.addEventListener("visibilitychange", async () => {
+    if (document.visibilityState === "visible") {
+        updateSessionTimer();
 
-resize();
+        if (sessionStarted && !sessionFinished) {
+            await requestWakeLock();
+        }
 
-function onOrientation(event) {
-    if (event.gamma !== null) {
-        tiltX += (
-            Math.max(-35, Math.min(35, event.gamma)) / 35 -
-            tiltX
-        ) * 0.035;
+        if (
+            audioInitialized &&
+            soundEnabled &&
+            audioContext.state !== "running"
+        ) {
+            statusDisplay.textContent = "НАЖМИТЕ ЗВУК ДЛЯ ВОЗОБНОВЛЕНИЯ";
+        }
     }
+});
 
-    if (event.beta !== null) {
-        tiltY += (
-            Math.max(-35, Math.min(35, event.beta)) / 35 -
-            tiltY
-        ) * 0.035;
-    }
-}
-
-function requestOrientation() {
+function handleOrientation(event) {
     if (
-        typeof DeviceOrientationEvent !== "undefined" &&
-        typeof DeviceOrientationEvent.requestPermission === "function"
+        event.gamma !== null &&
+        event.beta !== null
     ) {
-        DeviceOrientationEvent.requestPermission()
-            .then(permission => {
-                if (permission === "granted") {
-                    window.addEventListener(
-                        "deviceorientation",
-                        onOrientation
-                    );
-                }
-            })
-            .catch(console.warn);
-    } else {
-        window.addEventListener(
-            "deviceorientation",
-            onOrientation
+        targetTilt.x = Math.max(
+            -1,
+            Math.min(1, event.gamma / 35)
+        );
+
+        targetTilt.y = Math.max(
+            -1,
+            Math.min(1, (event.beta - 45) / 40)
         );
     }
 }
 
-function onTouch(event) {
-    const touch = event.touches[0] || event.changedTouches[0];
+async function initSensors() {
+    try {
+        if (
+            typeof DeviceOrientationEvent !== "undefined" &&
+            typeof DeviceOrientationEvent.requestPermission === "function"
+        ) {
+            const permission =
+                await DeviceOrientationEvent.requestPermission();
 
-    if (!touch) return;
-
-    touchX = touch.clientX / window.innerWidth;
-    touchY = 1.0 - touch.clientY / window.innerHeight;
-
-    touchPower = 1.0;
-    lastTouchTime = performance.now();
+            if (permission === "granted") {
+                window.addEventListener(
+                    "deviceorientation",
+                    handleOrientation
+                );
+            }
+        } else if (typeof DeviceOrientationEvent !== "undefined") {
+            window.addEventListener(
+                "deviceorientation",
+                handleOrientation
+            );
+        }
+    } catch (error) {
+        // Touch interaction remains available.
+    }
 }
 
-window.addEventListener("touchstart", onTouch, {
-    passive: true
+function triggerTouch(clientX, clientY) {
+    touchState.x = clientX * dpr;
+    touchState.y = (height - clientY) * dpr;
+    touchState.intensity = 0.8;
+}
+
+canvas.addEventListener("touchstart", event => {
+    if (event.touches.length) {
+        const touch = event.touches[0];
+
+        triggerTouch(
+            touch.clientX,
+            touch.clientY
+        );
+    }
+}, { passive: true });
+
+canvas.addEventListener("touchmove", event => {
+    if (event.touches.length) {
+        const touch = event.touches[0];
+
+        triggerTouch(
+            touch.clientX,
+            touch.clientY
+        );
+    }
+}, { passive: true });
+
+canvas.addEventListener("mousedown", event => {
+    triggerTouch(event.clientX, event.clientY);
 });
 
-window.addEventListener("touchmove", onTouch, {
-    passive: true
+/* =========================================================
+   AUDIO ENGINE
+   55 Hz bass + binaural difference 10 -> 4 Hz
+========================================================= */
+
+let audioContext = null;
+let masterGain = null;
+let bassGain = null;
+let binauralGain = null;
+
+let bassOscillator = null;
+let leftOscillator = null;
+let rightOscillator = null;
+
+let soundEnabled = false;
+let audioInitialized = false;
+let audioStarting = false;
+
+function smoothstep01(value) {
+    const x = Math.max(0, Math.min(1, value));
+
+    return x * x * (3 - 2 * x);
+}
+
+function getBeatFrequency() {
+    if (!sessionStartTime) return 10;
+
+    const elapsed = Math.max(
+        0,
+        (Date.now() - sessionStartTime) / 1000
+    );
+
+    const progress = Math.min(
+        1,
+        elapsed / TRANSITION_DURATION
+    );
+
+    const smooth = smoothstep01(progress);
+
+    return 10 - 6 * smooth;
+}
+
+function updateAudioFrequency() {
+    if (
+        !audioContext ||
+        !leftOscillator ||
+        !rightOscillator ||
+        !soundEnabled ||
+        audioContext.state !== "running"
+    ) {
+        return;
+    }
+
+    const now = audioContext.currentTime;
+    const beat = getBeatFrequency();
+
+    leftOscillator.frequency.setTargetAtTime(
+        220,
+        now,
+        0.25
+    );
+
+    rightOscillator.frequency.setTargetAtTime(
+        220 + beat,
+        now,
+        0.25
+    );
+}
+
+function createAudioEngine() {
+    const AudioContextClass =
+        window.AudioContext || window.webkitAudioContext;
+
+    if (!AudioContextClass) {
+        statusDisplay.textContent = "AUDIO NOT AVAILABLE";
+        return false;
+    }
+
+    audioContext = new AudioContextClass();
+
+    masterGain = audioContext.createGain();
+    bassGain = audioContext.createGain();
+    binauralGain = audioContext.createGain();
+
+    const compressor = audioContext.createDynamicsCompressor();
+
+    compressor.threshold.value = -18;
+    compressor.knee.value = 12;
+    compressor.ratio.value = 8;
+    compressor.attack.value = 0.005;
+    compressor.release.value = 0.18;
+
+    masterGain.gain.value = 0.0001;
+
+    bassGain.gain.value = 0.8;
+    binauralGain.gain.value = 0.65;
+
+    bassOscillator = audioContext.createOscillator();
+    leftOscillator = audioContext.createOscillator();
+    rightOscillator = audioContext.createOscillator();
+
+    bassOscillator.type = "sine";
+    leftOscillator.type = "sine";
+    rightOscillator.type = "sine";
+
+    bassOscillator.frequency.value = 55;
+    leftOscillator.frequency.value = 220;
+    rightOscillator.frequency.value = 230;
+
+    const stereoMerger = audioContext.createChannelMerger(2);
+
+    const leftPan = audioContext.createStereoPanner();
+    const rightPan = audioContext.createStereoPanner();
+
+    leftPan.pan.value = -1;
+    rightPan.pan.value = 1;
+
+    bassOscillator.connect(bassGain);
+    bassGain.connect(masterGain);
+
+    leftOscillator.connect(leftPan);
+    rightOscillator.connect(rightPan);
+
+    leftPan.connect(stereoMerger, 0, 0);
+    rightPan.connect(stereoMerger, 0, 1);
+
+    stereoMerger.connect(binauralGain);
+    binauralGain.connect(masterGain);
+
+    masterGain.connect(compressor);
+    compressor.connect(audioContext.destination);
+
+    bassOscillator.start();
+    leftOscillator.start();
+    rightOscillator.start();
+
+    audioInitialized = true;
+
+    return true;
+}
+
+async function startAudio() {
+    if (
+        sessionFinished ||
+        !sessionStarted ||
+        audioStarting
+    ) {
+        return;
+    }
+
+    audioStarting = true;
+
+    try {
+        if (!audioInitialized) {
+            const created = createAudioEngine();
+
+            if (!created) return;
+        }
+
+        await audioContext.resume();
+
+        if (audioContext.state !== "running") {
+            statusDisplay.textContent = "AUDIO NOT RUNNING";
+            return;
+        }
+
+        const now = audioContext.currentTime;
+
+        masterGain.gain.cancelScheduledValues(now);
+
+        masterGain.gain.setTargetAtTime(
+            Number(volumeSlider.value),
+            now,
+            0.35
+        );
+
+        soundEnabled = true;
+
+        updateAudioFrequency();
+
+        soundBtn.textContent = "ЗВУК: ВКЛ";
+        statusDisplay.textContent = "AUDIO ACTIVE";
+
+    } catch (error) {
+        soundEnabled = false;
+
+        soundBtn.textContent = "ЗВУК: ВЫКЛ";
+        statusDisplay.textContent = "AUDIO ERROR";
+
+    } finally {
+        audioStarting = false;
+    }
+}
+
+function stopAudio() {
+    if (!audioInitialized || !soundEnabled) {
+        soundEnabled = false;
+        soundBtn.textContent = "ЗВУК: ВЫКЛ";
+        return;
+    }
+
+    soundEnabled = false;
+
+    const now = audioContext.currentTime;
+
+    masterGain.gain.cancelScheduledValues(now);
+
+    masterGain.gain.setTargetAtTime(
+        0.0001,
+        now,
+        0.25
+    );
+
+    soundBtn.textContent = "ЗВУК: ВЫКЛ";
+    statusDisplay.textContent = "AUDIO PAUSED";
+}
+
+async function toggleAudio() {
+    if (!sessionStarted || sessionFinished) return;
+
+    if (soundEnabled) {
+        stopAudio();
+    } else {
+        await startAudio();
+    }
+}
+
+soundBtn.addEventListener("click", toggleAudio);
+
+volumeSlider.addEventListener("input", () => {
+    if (
+        !audioInitialized ||
+        !soundEnabled ||
+        audioContext.state !== "running"
+    ) {
+        return;
+    }
+
+    const now = audioContext.currentTime;
+
+    masterGain.gain.setTargetAtTime(
+        Number(volumeSlider.value),
+        now,
+        0.08
+    );
 });
 
-window.addEventListener("pointerdown", event => {
-    touchX = event.clientX / window.innerWidth;
-    touchY = 1.0 - event.clientY / window.innerHeight;
+/* =========================================================
+   45-MINUTE SESSION TIMER
+========================================================= */
 
-    touchPower = 1.0;
-    lastTouchTime = performance.now();
+function formatTime(seconds) {
+    const safeSeconds = Math.max(
+        0,
+        Math.ceil(seconds)
+    );
+
+    const minutes = Math.floor(safeSeconds / 60);
+    const remaining = safeSeconds % 60;
+
+    return (
+        String(minutes).padStart(2, "0") +
+        ":" +
+        String(remaining).padStart(2, "0")
+    );
+}
+
+function finishSession() {
+    if (sessionFinished) return;
+
+    sessionFinished = true;
+
+    if (sessionTimer) {
+        clearInterval(sessionTimer);
+        sessionTimer = null;
+    }
+
+    if (audioInitialized && soundEnabled) {
+        stopAudio();
+    }
+
+    soundEnabled = false;
+
+    soundBtn.disabled = true;
+    soundBtn.textContent = "СЕССИЯ ЗАВЕРШЕНА";
+
+    timerDisplay.textContent = "00:00";
+    statusDisplay.textContent = "SESSION COMPLETE";
+
+    if (wakeLock) {
+        wakeLock.release().catch(() => {});
+        wakeLock = null;
+    }
+}
+
+function updateSessionTimer() {
+    if (!sessionStartTime || sessionFinished) return;
+
+    const elapsed =
+        (Date.now() - sessionStartTime) / 1000;
+
+    const remaining = SESSION_DURATION - elapsed;
+
+    if (remaining <= 0) {
+        finishSession();
+        return;
+    }
+
+    const formatted = formatTime(remaining);
+
+    if (formatted !== lastTimerText) {
+        timerDisplay.textContent = formatted;
+        lastTimerText = formatted;
+    }
+
+    /*
+       Frequency follows the same absolute session timeline.
+       Switching sound off does not reset this timeline.
+    */
+
+    if (soundEnabled) {
+        updateAudioFrequency();
+    }
+}
+
+/* =========================================================
+   START SESSION
+========================================================= */
+
+startBtn.addEventListener("click", async () => {
+    if (sessionStarted || sessionFinished) return;
+
+    sessionStarted = true;
+    sessionStartTime = Date.now();
+
+    soundBtn.disabled = false;
+
+    overlay.classList.add("hidden");
+
+    timerDisplay.textContent = "45:00";
+    lastTimerText = "45:00";
+
+    statusDisplay.textContent = "SESSION ACTIVE";
+
+    /*
+       Timer begins once and never restarts
+       when the sound is toggled.
+    */
+
+    sessionTimer = setInterval(
+        updateSessionTimer,
+        250
+    );
+
+    await initSensors();
+    await requestWakeLock();
 });
+
+/* =========================================================
+   RENDER LOOP
+========================================================= */
+
+const renderStartTime = performance.now();
 
 function render(now) {
-    resize();
+    const elapsed = (now - renderStartTime) * 0.001;
 
-    const elapsed = (now - startTime) * 0.001;
+    currentTilt.x +=
+        (targetTilt.x - currentTilt.x) * 0.045;
 
-    if (now - lastTouchTime > 100) {
-        touchPower *= 0.965;
+    currentTilt.y +=
+        (targetTilt.y - currentTilt.y) * 0.045;
+
+    if (touchState.intensity > 0.001) {
+        touchState.intensity *= 0.94;
+
+        const centerX =
+            canvas.width * 0.5 +
+            currentTilt.x * 0.075 *
+            Math.min(canvas.width, canvas.height);
+
+        const centerY =
+            canvas.height * 0.5 +
+            currentTilt.y * 0.075 *
+            Math.min(canvas.width, canvas.height);
+
+        touchState.x +=
+            (centerX - touchState.x) * 0.025;
+
+        touchState.y +=
+            (centerY - touchState.y) * 0.025;
     }
 
-    if (touchPower < 0.002) {
-        touchPower = 0.0;
-    }
-
-    gl.useProgram(program);
-
-    gl.uniform1f(timeLocation, elapsed);
-
     gl.uniform2f(
-        tiltLocation,
-        tiltX,
-        tiltY
-    );
-
-    gl.uniform2f(
-        touchLocation,
-        touchX,
-        touchY
+        resolutionLocation,
+        canvas.width,
+        canvas.height
     );
 
     gl.uniform1f(
-        touchPowerLocation,
-        touchPower
+        timeLocation,
+        elapsed
+    );
+
+    gl.uniform2f(
+        tiltLocation,
+        currentTilt.x,
+        currentTilt.y
+    );
+
+    gl.uniform3f(
+        touchLocation,
+        touchState.x,
+        touchState.y,
+        touchState.intensity
     );
 
     gl.drawArrays(
-        gl.TRIANGLE_STRIP,
+        gl.TRIANGLES,
         0,
-        4
+        6
     );
 
     requestAnimationFrame(render);
 }
 
-document.getElementById("startButton").addEventListener(
-    "click",
-    () => {
-        requestOrientation();
+requestAnimationFrame(render);
 
-        document.getElementById("startScreen")
-            .classList.add("hidden");
+/* =========================================================
+   RESIZE / RECOVERY
+========================================================= */
 
-        startTime = performance.now();
+window.addEventListener("pageshow", () => {
+    resize();
+    updateSessionTimer();
+});
 
-        requestAnimationFrame(render);
-    },
-    { once: true }
-);
+window.addEventListener("orientationchange", () => {
+    setTimeout(resize, 250);
+});
 
-})();
 </script>
-
 </body>
 </html>
