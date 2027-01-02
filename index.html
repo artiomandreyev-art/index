@@ -394,6 +394,30 @@ void main() {
 
     color += fireColor;
 
+    /*
+       5. SUBTLE LIVING SOLAR CORONA (PEARLESCENT & WARM RADIATING WISPS).
+    */
+    vec2 coronaDir = vec2(cos(coreAngle), sin(coreAngle));
+    float coronaDrift = u_time * 0.12;
+    float coronaSway = sin(u_time * 0.28 + coreAngle * 3.0) * 0.14;
+
+    vec2 rayCoord = vec2(cos(coreAngle + coronaSway), sin(coreAngle + coronaSway));
+
+    float fineRays = fbm(rayCoord * 14.0 - coronaDir * (edge * 3.5 - coronaDrift));
+    float broadRays = fbm(rayCoord * 5.5 - coronaDir * (edge * 2.0 - coronaDrift * 0.6) + vec2(4.2, 8.7));
+
+    float rayStructure = pow(max(0.0, fineRays * 0.65 + broadRays * 0.35), 2.3);
+    float coronaReach = 0.075 + 0.035 * broadRays + 0.015 * breathFactor;
+    float coronaDecay = exp(-edge / coronaReach) * smoothstep(0.0, 0.006, edge);
+
+    float coronaIntensity = rayStructure * coronaDecay * (0.85 + 0.30 * breathFactor);
+
+    vec3 pearlGlow = vec3(0.92, 0.78, 0.68);
+    vec3 warmCorona = vec3(0.95, 0.42, 0.14);
+    vec3 coronaColor = mix(pearlGlow, warmCorona, exp(-edge * 28.0));
+
+    color += coronaColor * coronaIntensity * 0.16;
+
     gl_FragColor = vec4(max(color * antiAliasEdge, vec3(0.0)), 1.0);
 }
 `;
