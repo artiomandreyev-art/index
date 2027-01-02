@@ -81,7 +81,7 @@ html, body {
 
 /* =========================================================
    VOID MIRROR
-   WebGL organic plasma + slow meditative eclipse rim + OLED black core
+   WebGL organic plasma + hypnotic CCW eclipse + detached wisps + OLED black core
 ========================================================= */
 
 const canvas = document.getElementById("glcanvas");
@@ -229,9 +229,9 @@ void main() {
     float dist = length(uv);
 
     /*
-       1. TRUE OLED BLACK CORE (#000000 / RGB 0,0,0).
+       1. TRUE OLED BLACK CORE (#000000 / RGB 0,0,0) ACROSS ENTIRE DIAMETER.
        Strictly clipped before any tilt, touch, plasma, or rim calculations.
-       Zero light leakage inside HORIZON.
+       Zero light leakage inside HORIZON (diameter = 2 * HORIZON).
     */
     if (dist <= HORIZON) {
         gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
@@ -259,8 +259,8 @@ void main() {
     */
     vec2 p = fieldUV;
 
-    float slowTime = u_time * 0.075;
-    float flowTime = u_time * 0.13;
+    float slowTime = u_time * 0.055;
+    float flowTime = u_time * 0.095;
 
     float broadNoise = fbm(
         p * 3.2
@@ -279,14 +279,14 @@ void main() {
 
     float spiralA = sin(
         fieldAngle * 3.0
-        - u_time * 0.11
+        - u_time * 0.08
         + broadNoise * 5.0
         + edge * 13.0
     );
 
     float spiralB = sin(
         fieldAngle * 5.0
-        + u_time * 0.075
+        + u_time * 0.055
         + cloudNoise * 4.0
         - edge * 17.0
     );
@@ -294,9 +294,9 @@ void main() {
     float ribbonA = exp(-abs(spiralA) * 3.5);
     float ribbonB = exp(-abs(spiralB) * 4.2);
 
-    float f1 = filament(p, 0.0, 0.10);
-    float f2 = filament(p.yx, 2.1, -0.075);
-    float f3 = filament(p * 1.4, 4.3, 0.055);
+    float f1 = filament(p, 0.0, 0.075);
+    float f2 = filament(p.yx, 2.1, -0.055);
+    float f3 = filament(p * 1.4, 4.3, 0.040);
 
     float plasma =
         ribbonA * 0.34 +
@@ -343,33 +343,37 @@ void main() {
     color += hotRed * hot * 0.20;
 
     /*
-       3. MEDITATIVE FIERY ECLIPSE RIM (Slow counter-clockwise swirling flame).
-       Slowed down ~4x (~33s per full revolution) for deep meditative focus.
+       3. HYPNOTIC SLOW COUNTER-CLOCKWISE FIERY RIM.
+       Note: In WebGL (y up), subtracting from angle (coreAngle - ccwSpin)
+       moves features strictly counter-clockwise!
+       Speed: ~0.095 rad/s (~66 seconds per full revolution) for trance induction.
     */
-    float ccwSpin = u_time * 0.19;
+    float ccwSpin = u_time * 0.095;
+    float spinAngle = coreAngle - ccwSpin;
 
     vec2 swirlCoordA = vec2(
-        cos(coreAngle + ccwSpin),
-        sin(coreAngle + ccwSpin)
-    ) * 2.8;
+        cos(spinAngle),
+        sin(spinAngle)
+    ) * 3.0;
 
     vec2 swirlCoordB = vec2(
-        cos(coreAngle + ccwSpin * 1.45 + 1.7),
-        sin(coreAngle + ccwSpin * 1.45 + 1.7)
-    ) * 5.4;
+        cos(spinAngle * 2.0 - u_time * 0.04 + 1.7),
+        sin(spinAngle * 2.0 - u_time * 0.04 + 1.7)
+    ) * 5.8;
 
-    float flameNoise1 = fbm(swirlCoordA - vec2(edge * 16.0, u_time * 0.08));
-    float flameNoise2 = fbm(swirlCoordB - vec2(edge * 28.0, -u_time * 0.12));
+    float flameNoise1 = fbm(swirlCoordA - vec2(edge * 16.0, u_time * 0.045));
+    float flameNoise2 = fbm(swirlCoordB - vec2(edge * 28.0, -u_time * 0.065));
 
-    float wisps = sin(coreAngle * 7.0 + ccwSpin * 2.0 + flameNoise1 * 5.5 - edge * 45.0);
-    float microWisps = sin(coreAngle * 13.0 + ccwSpin * 3.0 + flameNoise2 * 4.5 - edge * 75.0);
+    // Noticeable spiral ridges sweeping counter-clockwise around the rim
+    float wisps = sin(spinAngle * 6.0 + flameNoise1 * 5.2 - edge * 42.0);
+    float microWisps = sin(spinAngle * 11.0 + flameNoise2 * 4.2 - edge * 70.0);
 
-    float flameReach = 0.0045
-        + flameNoise1 * 0.011
+    float flameReach = 0.0042
+        + flameNoise1 * 0.010
         + max(0.0, wisps) * 0.0055 * flameNoise2
         + max(0.0, microWisps) * 0.0025;
 
-    flameReach *= (0.88 + 0.28 * binauralPulse);
+    flameReach *= (0.88 + 0.26 * binauralPulse);
 
     float rimMask = smoothstep(HORIZON, HORIZON + 0.0012, dist)
                   * exp(-edge / max(0.002, flameReach));
@@ -378,7 +382,44 @@ void main() {
                    * exp(-edge * 260.0);
 
     float fireIntensity = rimMask * (0.75 + 0.65 * flameNoise2) + coreLine * 0.85;
-    fireIntensity *= (0.82 + 0.35 * binauralPulse);
+    fireIntensity *= (0.82 + 0.32 * binauralPulse);
+
+    /*
+       4. OCCASIONAL DETACHED FLAME TONGUES / SOLAR PROMINENCES.
+       Subtle, rare wisps that gently lift off the rim, drift CCW, and dissolve
+       into the dark plasma without breaking central focus.
+    */
+    float detachCycle = u_time * 0.14;
+    float radialDrift = fract(detachCycle);
+    float waveIndex = floor(detachCycle);
+
+    // Smooth fade-in as the tongue detaches from the rim, and gentle fade-out as it dissolves
+    float lifeEnvelope = smoothstep(0.04, 0.26, radialDrift)
+                       * (1.0 - smoothstep(0.45, 0.96, radialDrift));
+
+    float driftDist = radialDrift * 0.052;
+    float wispAngle = spinAngle - radialDrift * 0.35 + waveIndex * 2.39996;
+
+    vec2 wispPolar = vec2(cos(wispAngle), sin(wispAngle)) * 3.6;
+    float wispShapeNoise = fbm(wispPolar + vec2(waveIndex * 4.1, radialDrift * 2.2));
+
+    // Only allow 1-2 sparse tongues at a time via high threshold
+    float sparsityGate = smoothstep(0.66, 0.88, wispShapeNoise);
+
+    // Curved filament trailing counter-clockwise
+    float spiralStreak = sin(wispAngle * 4.0 + wispShapeNoise * 5.0 - edge * 36.0);
+    float streakMask = exp(-abs(spiralStreak) * 4.8);
+
+    float distFromDrift = abs(edge - driftDist);
+    float radialBand = exp(-distFromDrift * 135.0) * smoothstep(HORIZON + 0.002, HORIZON + 0.010, dist);
+
+    float detachedTongue = radialBand
+                         * streakMask
+                         * sparsityGate
+                         * lifeEnvelope
+                         * 0.62;
+
+    fireIntensity += detachedTongue * (0.85 + 0.25 * binauralPulse);
 
     vec3 rimCrimson = vec3(0.55, 0.015, 0.002);
     vec3 rimLava    = vec3(0.95, 0.16, 0.012);
@@ -391,7 +432,7 @@ void main() {
     color += fireColor;
 
     /*
-       Final hard OLED pixel cut-off inside HORIZON.
+       Final hard OLED pixel cut-off across the entire circle diameter (dist <= HORIZON).
     */
     float outsideMask = step(HORIZON, dist);
     gl_FragColor = vec4(color * outsideMask, 1.0);
