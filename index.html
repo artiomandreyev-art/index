@@ -82,6 +82,8 @@ html, body {
 /* =========================================================
    VOID MIRROR
    Native Retina DPR + Sub-pixel smooth anti-aliased edge + 0.0 OLED black sphere
+   + Organic border dissolution into pure OLED void (no visible screen bezels in the dark)
+   + Non-repeating, subtle spatial NASA plasma soundscape
 ========================================================= */
 
 const canvas = document.getElementById("glcanvas");
@@ -170,10 +172,6 @@ float hash(vec2 p) {
     );
 }
 
-vec2 hash2(vec2 p) {
-    return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453);
-}
-
 float noise(vec2 p) {
     vec2 i = floor(p);
     vec2 f = fract(p);
@@ -227,7 +225,7 @@ float filament(vec2 p, float phase, float speed) {
 }
 
 /*
-   Aperiodic Plasma Ejection Generator (never repeats: driven by irrational time ratios + u_seed + domain-warped turbulence)
+   Aperiodic Plasma Ejection Generator (never repeats)
 */
 float computeAperiodicProminence(float coreAngle, float edge, float time, float seed, float breathFactor) {
     float cycle1 = time * 0.05371 + seed * 1.37;
@@ -285,6 +283,8 @@ void main() {
 
     vec2 uv = (gl_FragCoord.xy - 0.5 * u_resolution.xy) / minRes;
     vec2 screenUV = (gl_FragCoord.xy - 0.5 * u_resolution.xy) / maxRes;
+    // Normalized [0..1] viewport coordinates to softly dissolve to 0.000 OLED black before touching physical bezels
+    vec2 boxUV = abs(gl_FragCoord.xy / u_resolution.xy - 0.5) * 2.0;
 
     float dist = length(uv);
     float screenDist = length(screenUV);
@@ -314,7 +314,7 @@ void main() {
     float breathFactor = mix(0.5, smoothBreath, u_audioActive);
 
     /*
-       2. OUTER DARK LAVA / PLASMA FIELD (EXTENDED SEAMLESSLY TO ALL SCREEN BORDERS).
+       2. OUTER DARK LAVA / PLASMA FIELD.
     */
     vec2 p = fieldUV;
 
@@ -365,12 +365,12 @@ void main() {
         f3 * 0.10;
 
     float innerHaze = exp(-edge * 4.2);
-    float middleHaze = exp(-edge * 1.15);
+    float middleHaze = exp(-edge * 1.25);
 
     float cloud = mix(broadNoise, cloudNoise, 0.55);
 
     float haze = innerHaze * (0.13 + cloud * 0.24);
-    haze += middleHaze * (0.042 + detailNoise * 0.068);
+    haze += middleHaze * (0.040 + detailNoise * 0.064);
 
     vec2 touchUV = (
         u_touch.xy - 0.5 * u_resolution.xy
@@ -382,9 +382,7 @@ void main() {
     plasma += touchWave * 0.12;
 
     float radialFade = smoothstep(HORIZON, HORIZON + 0.035, dist);
-    float outerFade = 1.0 - 0.42 * smoothstep(0.35, 0.85, screenDist);
-
-    float energy = (plasma * 0.48 + haze * 0.78) * radialFade * outerFade;
+    float energy = (plasma * 0.48 + haze * 0.78) * radialFade;
     energy = max(energy, 0.0);
 
     vec3 deepRed = vec3(0.095, 0.0025, 0.0015);
@@ -490,7 +488,9 @@ void main() {
     color += promColor * promIntensity;
 
     /*
-       7. DEEP VOLUMETRIC SPACE ABYSS & FULL-SCREEN GRAVITATIONAL DEPTH (NO STARS, PURE 3D VOLUME).
+       7. DEEP VOLUMETRIC SPACE ABYSS & ORGANIC BORDER DISSOLUTION INTO PURE OLED DARKNESS.
+       Lava and deep space dissolve smoothly into 0.000 black before reaching any physical phone border,
+       so in a dark room the phone frame disappears completely.
     */
     float einsteinRadius = HORIZON * 0.65;
     float lensFactor = 1.0 - (einsteinRadius * einsteinRadius) / max(dist * dist, HORIZON * HORIZON);
@@ -510,13 +510,26 @@ void main() {
     float sphereOcclusion = mix(0.58, 1.0, smoothstep(HORIZON, HORIZON + 0.065, dist));
     float radialDepthGradient = smoothstep(HORIZON, HORIZON + 0.45, dist);
 
-    vec3 deepAbyssColor = vec3(0.055, 0.006, 0.014) * deepAbyssGas * (0.55 + 0.45 * radialDepthGradient);
-    vec3 midAbyssColor  = vec3(0.085, 0.007, 0.009) * pow(midAbyssGas, 1.65);
-    vec3 tunnelGlow     = vec3(0.065, 0.005, 0.011) * pow(tunnelFolds, 1.8) * smoothstep(HORIZON + 0.01, 0.65, dist);
-    vec3 nearDepthHaze  = vec3(0.045, 0.004, 0.005) * pow(nearWisps, 2.1) * (1.0 - smoothstep(0.45, 1.1, screenDist));
+    vec3 deepAbyssColor = vec3(0.052, 0.0055, 0.013) * deepAbyssGas * (0.55 + 0.45 * radialDepthGradient);
+    vec3 midAbyssColor  = vec3(0.082, 0.0065, 0.0085) * pow(midAbyssGas, 1.65);
+    vec3 tunnelGlow     = vec3(0.062, 0.0048, 0.010) * pow(tunnelFolds, 1.8) * smoothstep(HORIZON + 0.01, 0.65, dist);
+    vec3 nearDepthHaze  = vec3(0.042, 0.0038, 0.0048) * pow(nearWisps, 2.1);
 
     color *= sphereOcclusion;
     color += (deepAbyssColor + midAbyssColor + tunnelGlow + nearDepthHaze) * (0.88 + 0.24 * breathFactor);
+
+    // Organic, noisy dissolution envelope toward the screen borders:
+    // Ensures lava & space fade smoothly to exact 0.000 OLED black with zero straight lines or rectangular box edges.
+    float borderWarp = (broadNoise - 0.5) * 0.22 + (cloudNoise - 0.5) * 0.12;
+    float edgeMaskX = 1.0 - smoothstep(0.42 + borderWarp, 0.96, boxUV.x);
+    float edgeMaskY = 1.0 - smoothstep(0.56 + borderWarp, 0.98, boxUV.y);
+    float radialVoidDissolve = 1.0 - smoothstep(0.46 + borderWarp * 0.6, 0.98, screenDist);
+
+    float voidDissolve = edgeMaskX * edgeMaskY * radialVoidDissolve;
+    // Extra smooth quadratic falloff so the last pixels merge invisibly into the dark room
+    voidDissolve = voidDissolve * voidDissolve * (3.0 - 2.0 * voidDissolve);
+
+    color *= voidDissolve;
 
     /*
        8. END-OF-SESSION SMOOTH COOL-DOWN INTO OLED BLACKNESS.
@@ -686,7 +699,7 @@ canvas.addEventListener("mousedown", event => {
 /* =========================================================
    AUDIO ENGINE
    55 Hz bass + binaural difference 10 -> 4 Hz
-   + Harmonically Tuned NASA Space Emulation with 3D Stereo Panning & Session Warmth Drift
+   + Subtle, Non-Repeating Spatial NASA Plasma Soundscape (deep inside the room, never intrusive)
 ========================================================= */
 
 let audioContext = null;
@@ -696,24 +709,23 @@ let binauralGain = null;
 let windGain = null;
 let windFilter = null;
 
-// Harmonic NASA Space Emulation nodes
+// Subtle, non-repeating spatial NASA layer
 let nasaSpaceGain = null;
 let nasaWarmthFilter = null;
 let nasaFilter1 = null;
 let nasaFilter2 = null;
-let nasaLfo1 = null;
-let nasaLfo2 = null;
 let nasaPan1 = null;
 let nasaPan2 = null;
-let nasaPanLfo1 = null;
-let nasaPanLfo2 = null;
 
 let nasaDroneOsc1 = null;
 let nasaDroneOsc2 = null;
-let nasaDroneOsc3 = null;
+let nasaDroneGain = null;
+
 let nasaWhistlerOsc = null;
 let nasaWhistlerGain = null;
 let nasaWhistlerPan = null;
+
+let nasaDriftTimer = null;
 let whistlerTimer = null;
 
 let bassOscillator = null;
@@ -728,14 +740,13 @@ let audioStarting = false;
 
 // Natural harmonic overtone series of 55 Hz (A1) for meditative consonance
 const HARMONIC_55HZ_SERIES = [
+    110,  // 2nd harmonic (A2)
     165,  // 3rd harmonic (E3)
-    220,  // 4th harmonic (A3 - matches carrier)
+    220,  // 4th harmonic (A3)
     275,  // 5th harmonic (C#4)
     330,  // 6th harmonic (E4)
     440,  // 8th harmonic (A4)
-    495,  // 9th harmonic (B4)
-    550,  // 10th harmonic (C#5)
-    660   // 12th harmonic (E5)
+    495   // 9th harmonic (B4)
 ];
 
 function smoothstep01(value) {
@@ -786,16 +797,14 @@ function updateAudioFrequency() {
     leftOscillator.frequency.setTargetAtTime(220, now, 0.25);
     rightOscillator.frequency.setTargetAtTime(220 + beat, now, 0.25);
 
-    // Sub-harmonic warmth drift: as brainwaves deepen from 10 Hz (Alpha) to 4 Hz (Theta),
-    // gently darken the NASA space warmth filter from 780 Hz down to 310 Hz for velvet sleep depth.
+    // Smoothly darken the spatial NASA filter from 540 Hz down to 240 Hz as brainwaves enter Theta (4 Hz)
     if (nasaWarmthFilter) {
-        const targetWarmthFreq = 780 - 470 * progress;
+        const targetWarmthFreq = 540 - 300 * progress;
         nasaWarmthFilter.frequency.setTargetAtTime(targetWarmthFreq, now, 0.5);
     }
 
-    // Smoothly fade master volume along with visual cool-down in the final 2 minutes
     const fade = getSessionFadeFactor();
-    masterGain.gain.setTargetAtTime(Math.max(0.0001, 0.22 * fade), now, 0.35);
+    masterGain.gain.setTargetAtTime(Math.max(0.0001, 0.19 * fade), now, 0.35);
 }
 
 function createCosmicWindBuffer(ctx) {
@@ -821,11 +830,11 @@ function createCosmicWindBuffer(ctx) {
 }
 
 /*
-   NASA Voyager / Cassini Plasma Telemetry & Radio Crackle Emulation Buffer
+   Long 29-second (prime duration) NASA Plasma Telemetry Buffer with smooth organic texture
 */
 function createNasaPlasmaBuffer(ctx) {
     const sampleRate = ctx.sampleRate;
-    const length = sampleRate * 12;
+    const length = sampleRate * 29; // Prime-second length avoids periodic perception
     const buffer = ctx.createBuffer(2, length, sampleRate);
 
     for (let ch = 0; ch < 2; ch++) {
@@ -843,11 +852,12 @@ function createNasaPlasmaBuffer(ctx) {
             let pink = b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362;
             b6 = white * 0.115926;
 
-            const crackle = (Math.random() > 0.9965) ? (Math.random() * 2 - 1) * 0.45 : 0.0;
-            data[i] = (pink * 0.13) + crackle;
+            // Very soft, rare distant telemetry micro-sparkle (never sharp or repetitive)
+            const microSparkle = (Math.random() > 0.9992) ? (Math.random() * 2 - 1) * 0.22 : 0.0;
+            data[i] = (pink * 0.09) + microSparkle;
         }
 
-        const fadeSamples = Math.floor(sampleRate * 1.0);
+        const fadeSamples = Math.floor(sampleRate * 2.0);
         for (let i = 0; i < fadeSamples; i++) {
             const t = i / fadeSamples;
             data[i] = data[i] * t + data[length - fadeSamples + i] * (1 - t);
@@ -858,8 +868,50 @@ function createNasaPlasmaBuffer(ctx) {
 }
 
 /*
-   Harmonically-Locked NASA Magnetosphere Whistler Sweep
-   Every impulse starts and lands strictly on natural 55 Hz overtones while drifting across stereo space
+   Aperiodic Random-Walk Drift for Spatial NASA Resonance & Stereo Field
+   Replaces periodic sine LFOs so the soundscape NEVER repeats any pattern
+*/
+function scheduleNasaOrganicDrift() {
+    if (
+        sessionFinished ||
+        !soundEnabled ||
+        !audioContext ||
+        !nasaFilter1 ||
+        !nasaFilter2 ||
+        !nasaPan1 ||
+        !nasaPan2 ||
+        !nasaDroneGain
+    ) {
+        return;
+    }
+
+    const now = audioContext.currentTime;
+    const progress = smoothstep01(getSessionProgress());
+    const glideTime = 6.0 + Math.random() * 9.0; // Irregular 6..15 sec organic drift
+
+    // Pick random harmonic resonance targets so the filter timbre evolves continuously without loops
+    const targetF1 = (165 + Math.random() * 220) * (1.0 - 0.25 * progress);
+    const targetF2 = (275 + Math.random() * 310) * (1.0 - 0.30 * progress);
+
+    nasaFilter1.frequency.setTargetAtTime(targetF1, now, glideTime * 0.45);
+    nasaFilter2.frequency.setTargetAtTime(targetF2, now, glideTime * 0.55);
+
+    // Random spatial stereo coordinates inside the room
+    const targetPan1 = (Math.random() * 1.7) - 0.85;
+    const targetPan2 = (Math.random() * 1.7) - 0.85;
+
+    nasaPan1.pan.setTargetAtTime(targetPan1, now, glideTime * 0.5);
+    nasaPan2.pan.setTargetAtTime(targetPan2, now, glideTime * 0.6);
+
+    // Subtle stochastic swell of the harmonic choir (sometimes almost silent, sometimes a faint warm breath)
+    const targetChoir = 0.04 + Math.random() * 0.11;
+    nasaDroneGain.gain.setTargetAtTime(targetChoir, now, glideTime * 0.5);
+
+    nasaDriftTimer = setTimeout(scheduleNasaOrganicDrift, glideTime * 1000);
+}
+
+/*
+   Rare, Whisper-Quiet, Non-Repeating Spatial Whistler Wave
 */
 function scheduleNextWhistler() {
     if (
@@ -875,10 +927,8 @@ function scheduleNextWhistler() {
 
     const now = audioContext.currentTime;
     const progress = smoothstep01(getSessionProgress());
-    const duration = 3.2 + Math.random() * 3.6;
+    const duration = 4.2 + Math.random() * 4.8;
 
-    // Select consonant harmonic nodes from the 55 Hz overtone series
-    // Shift toward lower, deeper harmonics as the session progresses into Theta (4 Hz)
     const maxIndex = Math.max(3, Math.floor(HARMONIC_55HZ_SERIES.length * (1.0 - 0.35 * progress)));
     const idxA = Math.floor(Math.random() * maxIndex);
     let idxB = Math.floor(Math.random() * maxIndex);
@@ -886,17 +936,16 @@ function scheduleNextWhistler() {
         idxB = (idxA + 1) % maxIndex;
     }
 
-    // Prefer gentle descending cosmic sweeps (70%) or serene ascending harmonic rises (30%)
     const highIdx = Math.max(idxA, idxB);
     const lowIdx  = Math.min(idxA, idxB);
-    const descending = Math.random() > 0.30;
+    const descending = Math.random() > 0.25;
 
     const startFreq = descending ? HARMONIC_55HZ_SERIES[highIdx] : HARMONIC_55HZ_SERIES[lowIdx];
     const endFreq   = descending ? HARMONIC_55HZ_SERIES[lowIdx]  : HARMONIC_55HZ_SERIES[highIdx];
 
-    // Smooth stereo drift from one ear toward the other
-    const startPan = (Math.random() * 1.6) - 0.8;
-    const endPan   = -startPan * (0.7 + Math.random() * 0.3);
+    // Gentle, unpredictable spatial trajectory across the room
+    const startPan = (Math.random() * 1.8) - 0.9;
+    const endPan   = (Math.random() * 1.8) - 0.9;
 
     nasaWhistlerPan.pan.cancelScheduledValues(now);
     nasaWhistlerPan.pan.setValueAtTime(startPan, now);
@@ -906,13 +955,15 @@ function scheduleNextWhistler() {
     nasaWhistlerOsc.frequency.setValueAtTime(startFreq, now);
     nasaWhistlerOsc.frequency.exponentialRampToValueAtTime(endFreq, now + duration);
 
-    const peakVol = (0.052 + Math.random() * 0.028) * (1.0 - 0.25 * progress);
+    // Subtle, non-intrusive presence (about 3x softer than v5 so it blends seamlessly in the dark)
+    const peakVol = (0.016 + Math.random() * 0.014) * (1.0 - 0.25 * progress);
     nasaWhistlerGain.gain.cancelScheduledValues(now);
     nasaWhistlerGain.gain.setValueAtTime(0.0001, now);
-    nasaWhistlerGain.gain.linearRampToValueAtTime(peakVol, now + duration * 0.38);
+    nasaWhistlerGain.gain.linearRampToValueAtTime(peakVol, now + duration * 0.42);
     nasaWhistlerGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
-    const nextDelay = (6.0 + Math.random() * 9.0) * 1000;
+    // Irregular long intervals (11 to 26 seconds) so it never feels like a loop
+    const nextDelay = (11.0 + Math.random() * 15.0) * 1000;
     whistlerTimer = setTimeout(scheduleNextWhistler, nextDelay);
 }
 
@@ -941,10 +992,11 @@ function createAudioEngine() {
 
     masterGain.gain.value = 0.0001;
 
-    bassGain.gain.value = 0.72;
-    binauralGain.gain.value = 0.58;
-    windGain.gain.value = 0.08;
-    nasaSpaceGain.gain.value = 0.42;
+    bassGain.gain.value = 0.78;
+    binauralGain.gain.value = 0.64;
+    windGain.gain.value = 0.075;
+    // Delicate, enveloping spatial presence (never overpowering the binaural meditation core)
+    nasaSpaceGain.gain.value = 0.16;
 
     bassOscillator = audioContext.createOscillator();
     leftOscillator = audioContext.createOscillator();
@@ -968,66 +1020,33 @@ function createAudioEngine() {
     windFilter.frequency.value = 135;
     windFilter.Q.value = 0.7;
 
-    // Master warmth filter for the NASA Space bus (darkens smoothly as session transitions 10 Hz -> 4 Hz)
+    // Warmth filter for the NASA Space bus
     nasaWarmthFilter = audioContext.createBiquadFilter();
     nasaWarmthFilter.type = "lowpass";
-    nasaWarmthFilter.frequency.value = 780;
-    nasaWarmthFilter.Q.value = 0.6;
+    nasaWarmthFilter.frequency.value = 540;
+    nasaWarmthFilter.Q.value = 0.5;
 
-    // NASA Space Sonification Emulation with Stereo Spatial Movement
+    // NASA Space Sonification Emulation with Aperiodic Spatial Drift
     nasaNoiseNode = audioContext.createBufferSource();
     nasaNoiseNode.buffer = createNasaPlasmaBuffer(audioContext);
     nasaNoiseNode.loop = true;
 
     nasaFilter1 = audioContext.createBiquadFilter();
     nasaFilter1.type = "bandpass";
-    nasaFilter1.frequency.value = 330; // 6th harmonic of 55 Hz
-    nasaFilter1.Q.value = 6.0;
+    nasaFilter1.frequency.value = 275;
+    nasaFilter1.Q.value = 4.5;
 
     nasaFilter2 = audioContext.createBiquadFilter();
     nasaFilter2.type = "bandpass";
-    nasaFilter2.frequency.value = 550; // 10th harmonic of 55 Hz
-    nasaFilter2.Q.value = 7.0;
+    nasaFilter2.frequency.value = 440;
+    nasaFilter2.Q.value = 5.5;
 
-    nasaLfo1 = audioContext.createOscillator();
-    nasaLfo1.type = "sine";
-    nasaLfo1.frequency.value = 0.067;
-
-    const nasaLfoGain1 = audioContext.createGain();
-    nasaLfoGain1.gain.value = 110;
-    nasaLfo1.connect(nasaLfoGain1);
-    nasaLfoGain1.connect(nasaFilter1.frequency);
-
-    nasaLfo2 = audioContext.createOscillator();
-    nasaLfo2.type = "sine";
-    nasaLfo2.frequency.value = 0.041;
-
-    const nasaLfoGain2 = audioContext.createGain();
-    nasaLfoGain2.gain.value = 165;
-    nasaLfo2.connect(nasaLfoGain2);
-    nasaLfoGain2.connect(nasaFilter2.frequency);
-
-    // Slow stereo panners moving the plasma bands gently between left and right ears
     nasaPan1 = audioContext.createStereoPanner();
     nasaPan2 = audioContext.createStereoPanner();
+    nasaPan1.pan.value = -0.35;
+    nasaPan2.pan.value = 0.35;
 
-    nasaPanLfo1 = audioContext.createOscillator();
-    nasaPanLfo1.type = "sine";
-    nasaPanLfo1.frequency.value = 0.047; // ~21 sec stereo drift
-    const panDepth1 = audioContext.createGain();
-    panDepth1.gain.value = 0.72;
-    nasaPanLfo1.connect(panDepth1);
-    panDepth1.connect(nasaPan1.pan);
-
-    nasaPanLfo2 = audioContext.createOscillator();
-    nasaPanLfo2.type = "sine";
-    nasaPanLfo2.frequency.value = 0.031; // ~32 sec counter-stereo drift
-    const panDepth2 = audioContext.createGain();
-    panDepth2.gain.value = 0.72;
-    nasaPanLfo2.connect(panDepth2);
-    panDepth2.connect(nasaPan2.pan);
-
-    // Pure harmonic magnetosphere choir locked to 55 Hz overtone series (110 Hz, 165 Hz, 275 Hz)
+    // Subtle harmonic magnetosphere undertones locked to 55 Hz overtones (110 Hz & 165 Hz)
     nasaDroneOsc1 = audioContext.createOscillator();
     nasaDroneOsc1.type = "sine";
     nasaDroneOsc1.frequency.value = 110; // 2nd harmonic (A2)
@@ -1036,17 +1055,13 @@ function createAudioEngine() {
     nasaDroneOsc2.type = "sine";
     nasaDroneOsc2.frequency.value = 165; // 3rd harmonic (E3)
 
-    nasaDroneOsc3 = audioContext.createOscillator();
-    nasaDroneOsc3.type = "sine";
-    nasaDroneOsc3.frequency.value = 275; // 5th harmonic (C#4)
+    nasaDroneGain = audioContext.createGain();
+    nasaDroneGain.gain.value = 0.08;
 
-    const nasaDroneGain = audioContext.createGain();
-    nasaDroneGain.gain.value = 0.24;
-
-    // Stereo-panned harmonic whistler wave oscillator
+    // Whisper-quiet spatial whistler wave oscillator
     nasaWhistlerOsc = audioContext.createOscillator();
     nasaWhistlerOsc.type = "sine";
-    nasaWhistlerOsc.frequency.value = 330;
+    nasaWhistlerOsc.frequency.value = 275;
 
     nasaWhistlerGain = audioContext.createGain();
     nasaWhistlerGain.gain.value = 0.0001;
@@ -1054,7 +1069,7 @@ function createAudioEngine() {
     nasaWhistlerPan = audioContext.createStereoPanner();
     nasaWhistlerPan.pan.value = 0;
 
-    // Routing NASA layers through stereo panners -> warmth filter -> nasaSpaceGain -> masterGain
+    // Routing NASA layers -> stereo panners -> warmth filter -> nasaSpaceGain -> masterGain
     nasaNoiseNode.connect(nasaFilter1);
     nasaNoiseNode.connect(nasaFilter2);
 
@@ -1066,7 +1081,6 @@ function createAudioEngine() {
 
     nasaDroneOsc1.connect(nasaDroneGain);
     nasaDroneOsc2.connect(nasaDroneGain);
-    nasaDroneOsc3.connect(nasaDroneGain);
     nasaDroneGain.connect(nasaWarmthFilter);
 
     nasaWhistlerOsc.connect(nasaWhistlerGain);
@@ -1108,13 +1122,8 @@ function createAudioEngine() {
     rightOscillator.start();
     windNode.start();
     nasaNoiseNode.start();
-    nasaLfo1.start();
-    nasaLfo2.start();
-    nasaPanLfo1.start();
-    nasaPanLfo2.start();
     nasaDroneOsc1.start();
     nasaDroneOsc2.start();
-    nasaDroneOsc3.start();
     nasaWhistlerOsc.start();
 
     audioInitialized = true;
@@ -1144,13 +1153,17 @@ async function startAudio() {
         const now = audioContext.currentTime;
 
         masterGain.gain.cancelScheduledValues(now);
-        masterGain.gain.setTargetAtTime(0.22, now, 0.35);
+        masterGain.gain.setTargetAtTime(0.19, now, 0.35);
 
         soundEnabled = true;
         updateAudioFrequency();
 
+        if (!nasaDriftTimer) {
+            scheduleNasaOrganicDrift();
+        }
+
         if (!whistlerTimer) {
-            whistlerTimer = setTimeout(scheduleNextWhistler, 1800);
+            whistlerTimer = setTimeout(scheduleNextWhistler, 3500 + Math.random() * 4000);
         }
 
     } catch (error) {
@@ -1164,6 +1177,11 @@ function stopAudio() {
     if (whistlerTimer) {
         clearTimeout(whistlerTimer);
         whistlerTimer = null;
+    }
+
+    if (nasaDriftTimer) {
+        clearTimeout(nasaDriftTimer);
+        nasaDriftTimer = null;
     }
 
     if (!audioInitialized || !soundEnabled) {
@@ -1262,7 +1280,7 @@ function render(now) {
     const targetAudioBlend = soundEnabled ? 1.0 : 0.0;
     currentAudioBlend += (targetAudioBlend - currentAudioBlend) * 0.03;
 
-    // Synchronize cosmic wind & NASA space telemetry swells with the 14-second shader breath cycle
+    // Synchronize cosmic wind & subtle spatial NASA presence with the 14-second shader breath cycle
     if (
         soundEnabled &&
         audioContext &&
@@ -1274,11 +1292,11 @@ function render(now) {
         const smoothBreath = slowBreath * slowBreath * (3.0 - 2.0 * slowBreath);
         const audioNow = audioContext.currentTime;
 
-        windGain.gain.setTargetAtTime(0.045 + 0.075 * smoothBreath, audioNow, 0.15);
+        windGain.gain.setTargetAtTime(0.042 + 0.068 * smoothBreath, audioNow, 0.15);
         windFilter.frequency.setTargetAtTime(95 + 65 * smoothBreath, audioNow, 0.15);
 
         if (nasaSpaceGain) {
-            nasaSpaceGain.gain.setTargetAtTime(0.32 + 0.22 * smoothBreath, audioNow, 0.25);
+            nasaSpaceGain.gain.setTargetAtTime(0.11 + 0.08 * smoothBreath, audioNow, 0.35);
         }
     }
 
